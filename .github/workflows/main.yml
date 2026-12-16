@@ -14,34 +14,28 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Setup Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-
       - name: Extract Android project
         run: |
           sudo apt-get update
           sudo apt-get install -y unzip
           unzip -o Vasya_Android_Project.zip -d project
           test -f project/Vasya_Android_Project/settings.gradle.kts
-
-      - name: Inspect Android source architecture
-        working-directory: project/Vasya_Android_Project
-        run: |
-          echo "=== PROJECT FILES ==="
-          find app/src/main -type f | sort
-          echo "=== APP GRADLE ==="
-          cat app/build.gradle.kts
-          echo "=== MANIFEST ==="
-          cat app/src/main/AndroidManifest.xml
-          echo "=== MAIN ACTIVITY ==="
-          cat app/src/main/java/ru/vasya/lifeos/MainActivity.kt
-          echo "=== LOCAL DATA ==="
-          cat app/src/main/java/ru/vasya/lifeos/data/LocalData.kt
-
+      - name: Upload source snapshot for implementation
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vasya-Source
+          path: |
+            project/Vasya_Android_Project/app/src/main/**
+            project/Vasya_Android_Project/app/build.gradle.kts
+            project/Vasya_Android_Project/gradle/libs.versions.toml
+            project/Vasya_Android_Project/settings.gradle.kts
+            project/Vasya_Android_Project/build.gradle.kts
+          if-no-files-found: error
       - name: Fix Kotlin compile errors
         working-directory: project/Vasya_Android_Project
         run: |
@@ -57,16 +51,13 @@ jobs:
           assert 'ChatMessage(text = answer, fromUser = false)' in s
           assert 'LazyColumn(Modifier.weight(1f).fillMaxWidth())' not in s
           PY
-
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
       - name: Build debug APK
         working-directory: project/Vasya_Android_Project
         run: gradle --no-daemon assembleDebug
-
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
