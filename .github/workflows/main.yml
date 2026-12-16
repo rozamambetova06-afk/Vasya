@@ -38,7 +38,8 @@ jobs:
           if-no-files-found: error
       - name: Apply Vasya modernization
         working-directory: project/Vasya_Android_Project
-        run: python3 ../../tools/modernize.py\n      - name: Fix Kotlin compile errors
+        run: python3 ../../tools/modernize.py
+      - name: Fix Kotlin compile errors
         working-directory: project/Vasya_Android_Project
         run: |
           python3 - <<'PY'
