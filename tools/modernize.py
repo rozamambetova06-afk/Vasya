@@ -92,3 +92,195 @@ private fun GuideCard(title: String, body: String) {
 '''
 s=s.replace(marker,insert+marker)
 p.write_text(s)
+
+
+# Gemini API integration: encrypted local key storage, settings page and AI chat.
+from pathlib import Path
+p=Path("app/src/main/java/ru/vasya/lifeos/MainActivity.kt")
+s=p.read_text()
+s=s.replace('import android.Manifest', 'import android.Manifest\nimport android.content.Context')
+s=s.replace('import kotlinx.coroutines.launch', 'import kotlinx.coroutines.launch\nimport kotlinx.coroutines.Dispatchers\nimport kotlinx.coroutines.withContext')
+s=s.replace('setContent { VasyaApp(dao, onSpeak = { speak(it) }, onCommand = { runCommand(it) }) }',
+            'setContent { VasyaApp(dao, context = this, onSpeak = { speak(it) }, onCommand = { runCommand(it) }) }')
+s=s.replace('private fun VasyaApp(dao: VasyaDao, onSpeak: (String) -> Unit, onCommand: (String) -> Unit)',
+            'private fun VasyaApp(dao: VasyaDao, context: Context, onSpeak: (String) -> Unit, onCommand: (String) -> Unit)')
+s=s.replace('listOf("Домой", "Цели", "Память", "Задачи", "Диалог", "Помощь")',
+            'listOf("Домой", "Цели", "Память", "Задачи", "Диалог", "Помощь", "ИИ")')
+s=s.replace('Icons.Default.Help)[i]', 'Icons.Default.Help, Icons.Default.Settings)[i]')
+s=s.replace('                    5 -> GuidePage()', '                    5 -> GuidePage()\n                    6 -> AiSettingsPage(context)')
+s=s.replace('else -> "Сохранил сообщение в истории. Я могу вести цели, задачи и память, а также выполнять базовые команды телефона. Для свободного ИИ-диалога нужен отдельный ИИ-сервис и ключ доступа."',
+'''else -> try {
+                                    GeminiApi.ask(context, clean, messages.takeLast(12).map { (if (it.fromUser) "Пользователь: " else "Вася: ") + it.text },
+                                        memories.takeLast(20).map { it.text },
+                                        tasks.filter { !it.done }.take(30).map { it.title })
+                                } catch (e: Exception) {
+                                    "Не удалось получить ответ от Gemini: " + (e.message ?: "проверь интернет и API-ключ")
+                                }''')
+# Replace stale chat subtitle with the actual connection behavior.
+s=s.replace('Пока доступен локальный режим истории. Онлайн-мозг подключается отдельно.',
+            'ИИ подключается через бесплатный Google Gemini API. Добавь ключ во вкладке «ИИ».')
+p.write_text(s)
+
+manifest=Path("app/src/main/AndroidManifest.xml")
+m=manifest.read_text()
+if 'android.permission.INTERNET' not in m:
+    m=m.replace('<manifest', '<manifest')
+    m=m.replace('<application', '    <uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
+manifest.write_text(m)
+
+api=Path("app/src/main/java/ru/vasya/lifeos/GeminiApi.kt")
+api.write_text(r'''package ru.vasya.lifeos
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.spec.GCMParameterSpec
+
+object GeminiKeyStore {
+    private const val ALIAS = "vasya_gemini_key_v1"
+    private const val PREFS = "vasya_secure_settings"
+    private const val FIELD = "gemini_api_key"
+
+    private fun secretKey(): java.security.Key {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = ks.getKey(ALIAS, null)
+        if (existing != null) return existing
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder(ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true).build())
+        return generator.generateKey()
+    }
+
+    fun save(context: Context, value: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        val encrypted = cipher.doFinal(value.trim().toByteArray(StandardCharsets.UTF_8))
+        val packed = cipher.iv + encrypted
+        val encoded = Base64.encodeToString(packed, Base64.NO_WRAP)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(FIELD, encoded).apply()
+    }
+
+    fun read(context: Context): String {
+        val encoded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(FIELD, null) ?: return ""
+        val packed = Base64.decode(encoded, Base64.NO_WRAP)
+        if (packed.size < 13) return ""
+        val iv = packed.copyOfRange(0, 12)
+        val data = packed.copyOfRange(12, packed.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(data), StandardCharsets.UTF_8)
+    }
+
+    fun clear(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(FIELD).apply()
+    }
+
+    fun configured(context: Context): Boolean = read(context).isNotBlank()
+}
+
+object GeminiApi {
+    private const val MODEL = "gemini-2.5-flash"
+
+    suspend fun ask(context: Context, prompt: String, history: List<String>,
+                    memories: List<String>, tasks: List<String>): String = withContext(Dispatchers.IO) {
+        val key = GeminiKeyStore.read(context)
+        require(key.isNotBlank()) { "сначала добавь API-ключ во вкладке «ИИ»" }
+
+        val instruction = buildString {
+            append("Ты Вася — личный помощник пользователя. Отвечай естественно, по-русски, ясно и по делу. ")
+            append("Помогай планировать жизнь, цели, задачи, анализировать решения и инженерные идеи. ")
+            append("Не утверждай, что выполнил действие на телефоне, если приложение этого не сделало. ")
+            if (memories.isNotEmpty()) append("\nПАМЯТЬ ПОЛЬЗОВАТЕЛЯ:\n" + memories.joinToString("\n"))
+            if (tasks.isNotEmpty()) append("\nНЕВЫПОЛНЕННЫЕ ЗАДАЧИ:\n" + tasks.joinToString("\n"))
+        }
+
+        val contents = JSONArray()
+        history.takeLast(12).forEach { line ->
+            val isUser = line.startsWith("Пользователь:")
+            val text = line.substringAfter(": ").ifBlank { line }
+            contents.put(JSONObject().put("role", if (isUser) "user" else "model")
+                .put("parts", JSONArray().put(JSONObject().put("text", text))))
+        }
+        contents.put(JSONObject().put("role", "user")
+            .put("parts", JSONArray().put(JSONObject().put("text", prompt))))
+
+        val body = JSONObject()
+            .put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", instruction))))
+            .put("contents", contents)
+            .put("generationConfig", JSONObject().put("temperature", 0.7).put("maxOutputTokens", 1200))
+
+        val connection = (URL("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + key)
+            .openConnection() as HttpURLConnection)
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 20000
+            connection.readTimeout = 45000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.outputStream.use { it.write(body.toString().toByteArray(StandardCharsets.UTF_8)) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val response = stream.bufferedReader().use { it.readText() }
+            if (status !in 200..299) {
+                val detail = try { JSONObject(response).optJSONObject("error")?.optString("message") } catch (_: Exception) { null }
+                throw IllegalStateException(detail ?: "ошибка API HTTP " + status)
+            }
+            val root = JSONObject(response)
+            val candidates = root.optJSONArray("candidates")
+            val parts = candidates?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+            val answer = parts?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("text") }
+                    .filter { it.isNotBlank() }.joinToString("\n")
+            }.orEmpty()
+            if (answer.isBlank()) "Gemini не вернула текстовый ответ. Попробуй ещё раз." else answer
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
+''')
+
+settings=r'''@Composable
+private fun AiSettingsPage(context: Context) {
+    var key by remember { mutableStateOf(GeminiKeyStore.read(context)) }
+    var saved by remember { mutableStateOf(GeminiKeyStore.configured(context)) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("ПОДКЛЮЧЕНИЕ ИИ", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        Text("Google Gemini 2.5 Flash · бесплатный тариф с ограничениями", color = Soft)
+        Text("1. Открой Google AI Studio и создай API-ключ.", color = Color.White)
+        Text("2. Вставь ключ сюда и нажми «Сохранить».", color = Color.White)
+        OutlinedTextField(value = key, onValueChange = { key = it }, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Gemini API key") }, singleLine = true)
+        Button(onClick = {
+            if (key.isNotBlank()) {
+                try { GeminiKeyStore.save(context, key); saved = true }
+                catch (_: Exception) { saved = false }
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text("Сохранить ключ на телефоне") }
+        OutlinedButton(onClick = {
+            GeminiKeyStore.clear(context); key = ""; saved = false
+        }, modifier = Modifier.fillMaxWidth()) { Text("Удалить ключ") }
+        Text(if (saved) "Ключ сохранён в зашифрованном виде на этом телефоне." else "Ключ пока не сохранён.",
+            color = if (saved) Color(0xFF65D7AA) else Soft)
+        Text("Получить ключ: https://aistudio.google.com/apikey", color = Blue)
+        Text("Важно: бесплатный тариф имеет ограничения. Не отправляй ключ другим людям. Запросы и сохранённый контекст передаются Google для ответа; на бесплатном тарифе Google может использовать данные для улучшения своих продуктов.",
+            color = Soft, fontSize = 12.sp)
+    }
+}
+'''
+s=s.replace('private fun GuidePage() {', settings+'\n@Composable\nprivate fun GuidePage() {')
+p.write_text(s)
