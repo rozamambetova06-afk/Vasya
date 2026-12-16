@@ -5,6 +5,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,31 +16,27 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-
-      - name: Extract project
+      - name: Extract Android project
         run: |
           sudo apt-get update
           sudo apt-get install -y unzip
           unzip -o Vasya_Android_Project.zip -d project
+          test -f project/Vasya_Android_Project/settings.gradle.kts
 
-      - name: Build APK
+      - name: Install Gradle 8.7
         run: |
-          PROJECT_DIR="project/Vasya_Android_Project"
-          if [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
-            echo "Не найден settings.gradle.kts в $PROJECT_DIR"
-            find project -maxdepth 3 -type f
-            exit 1
-          fi
-          gradle -p "$PROJECT_DIR" assembleDebug
+          curl -L --fail --retry 3 https://services.gradle.org/distributions/gradle-8.7-bin.zip -o /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d /tmp
+          echo "/tmp/gradle-8.7/bin" >> "$GITHUB_PATH"
+
+      - name: Build debug APK
+        working-directory: project/Vasya_Android_Project
+        run: gradle --no-daemon assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
