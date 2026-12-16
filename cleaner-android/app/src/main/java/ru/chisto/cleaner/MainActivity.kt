@@ -8,6 +8,9 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.StatFs
+import android.os.Build
+import android.os.Environment
+import android.os.storage.StorageManager
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -18,7 +21,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.Executors
@@ -26,7 +28,6 @@ import kotlin.math.max
 
 class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
-    private var selectedTree: Uri? = null
     private val found = mutableListOf<ScanItem>()
     private lateinit var root: LinearLayout
     private lateinit var status: TextView
@@ -36,7 +37,7 @@ class MainActivity : Activity() {
     private val bg = Color.rgb(9, 15, 27)
     private val card = Color.rgb(20, 30, 48)
 
-    data class ScanItem(val file: DocumentFile, val reason: String, val size: Long, var checked: Boolean)
+    data class ScanItem(val file: File, val reason: String, val size: Long, var checked: Boolean)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,8 +45,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = bg
         window.decorView.systemUiVisibility = 0
         buildUi()
-        savedInstanceState?.getString("tree")?.let { selectedTree = Uri.parse(it) }
-        status.text = if (selectedTree == null) "Выбери папку для проверки. ЧИСТО просканирует только доступные тебе файлы." else "Папка выбрана. Можно запускать глубокую проверку."
+        refreshAccessStatus()
     }
 
     private fun buildUi() {
@@ -68,11 +68,11 @@ class MainActivity : Activity() {
         val hero = panel()
         hero.addView(label("Порядок начинается\nс точной проверки", 22f, Color.WHITE, true))
         hero.addView(label("Без рекламы • без аккаунта • без облака • без ИИ", 12f, Color.LTGRAY, false), lp(0, 10))
-        status = label("Сначала выбери папку, которую нужно проверить.", 14f, Color.WHITE, false)
+        status = label("Для полного сканирования разреши доступ ко всем файлам.", 14f, Color.WHITE, false)
         hero.addView(status, lp(0, 14))
-        val choose = actionButton("ВЫБРАТЬ ПАПКУ", true) { openFolderPicker() }
+        val choose = actionButton("РАЗРЕШИТЬ ДОСТУП К ПАМЯТИ", true) { requestAllFilesAccess() }
         hero.addView(choose, lp(0, 12))
-        scanButton = actionButton("ГЛУБОКАЯ ПРОВЕРКА", true) { startScan() }
+        scanButton = actionButton("СКАНИРОВАТЬ ВСЮ ПАМЯТЬ", true) { startScan() }
         hero.addView(scanButton, lp(0, 9))
         content.addView(hero, lp(0, 20))
 
@@ -87,7 +87,7 @@ class MainActivity : Activity() {
         content.addView(results, lp(0, 10))
         val clean = actionButton("УДАЛИТЬ ОТМЕЧЕННОЕ", false) { cleanSelected() }
         content.addView(clean, lp(0, 14))
-        content.addView(label("Важно: Android не разрешает сторонним приложениям тайно очищать личные данные других приложений. ЧИСТО удаляет только выбранные файлы в папке, которую ты сам разрешил открыть. APK проверяются по типу и расположению, это не полноценный антивирус.", 11f, Color.rgb(166, 181, 202), false), lp(0, 18))
+        content.addView(label("ЧИСТО проверяет доступные файлы внутренней памяти и SD-карты. Android всё равно закрывает часть системных папок и личные данные других приложений. Удаление выполняется только после твоего подтверждения. Это не полноценный антивирус.", 11f, Color.rgb(166, 181, 202), false), lp(0, 18))
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -144,55 +144,63 @@ class MainActivity : Activity() {
         "$free ГБ свободно из $total ГБ"
     } catch (_: Exception) { "Данные недоступны" }
 
-    private fun openFolderPicker() {
-        val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-        }
-        startActivityForResult(i, 41)
+    private fun hasAllFilesAccess(): Boolean =
+        Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+
+    private fun refreshAccessStatus() {
+        status.text = if (hasAllFilesAccess())
+            "Доступ к памяти разрешён. Можно сканировать доступные хранилища."
+        else
+            "Нужно один раз разрешить ЧИСТО доступ ко всем файлам."
+        scanButton.isEnabled = hasAllFilesAccess()
     }
 
-    @Deprecated("Legacy result API retained for broad Android compatibility")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == 41 && resultCode == RESULT_OK) {
-            val uri = data?.data ?: return
-            val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            contentResolver.takePersistableUriPermission(uri, flags)
-            selectedTree = uri
-            status.text = "Папка выбрана. Запускай глубокую проверку."
-        }
+    private fun requestAllFilesAccess() {
+        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+            } catch (_: Exception) {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        } else refreshAccessStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::status.isInitialized && ::scanButton.isInitialized) refreshAccessStatus()
     }
 
     private fun startScan() {
-        val uri = selectedTree
-        if (uri == null) {
-            Toast.makeText(this, "Сначала выбери папку", Toast.LENGTH_SHORT).show()
-            openFolderPicker()
+        if (!hasAllFilesAccess()) {
+            Toast.makeText(this, "Сначала разреши доступ ко всем файлам", Toast.LENGTH_LONG).show()
+            requestAllFilesAccess()
             return
         }
         scanButton.isEnabled = false
-        status.text = "Проверяю файлы, размеры и совпадения…"
+        status.text = "Сканирую все доступные хранилища. Это может занять время…"
         results.removeAllViews()
         worker.execute {
             val items = mutableListOf<ScanItem>()
-            val hashes = HashMap<String, DocumentFile>()
+            val hashes = HashMap<String, File>()
             var scanned = 0
-            fun walk(dir: DocumentFile, depth: Int) {
-                if (depth > 12) return
-                val children = try { dir.listFiles() } catch (_: Exception) { emptyArray() }
+            var inaccessible = 0
+            val visited = HashSet<String>()
+            fun walk(dir: File, depth: Int) {
+                if (depth > 40 || !visited.add(dir.absolutePath)) return
+                val children = try { dir.listFiles() } catch (_: Exception) { null }
+                if (children == null) { inaccessible++; return }
                 for (f in children) {
-                    if (f.isDirectory) {
-                        walk(f, depth + 1)
-                    } else if (f.isFile) {
-                        scanned++
-                        val size = f.length()
-                        val name = f.name.orEmpty()
-                        val ext = name.substringAfterLast('.', "").lowercase()
-                        when {
-                            ext == "apk" -> items.add(ScanItem(f, "Установочный APK-файл", size, true))
-                            size >= 500L * 1024L * 1024L -> items.add(ScanItem(f, "Крупный файл — проверь, нужен ли он", size, false))
-                            size in 1..(1024L * 1024L * 1024L) -> {
-                                if (size >= 1024L * 1024L) {
+                    try {
+                        if (f.isDirectory) {
+                            if (!f.name.equals("Android", true) || depth < 1) walk(f, depth + 1)
+                        } else if (f.isFile && f.canRead()) {
+                            scanned++
+                            val size = f.length()
+                            val ext = f.name.substringAfterLast('.', "").lowercase()
+                            when {
+                                ext == "apk" -> items.add(ScanItem(f, "Установочный APK-файл", size, true))
+                                size >= 500L * 1024L * 1024L -> items.add(ScanItem(f, "Крупный файл — проверь, нужен ли он", size, false))
+                                size in (1024L * 1024L)..(1024L * 1024L * 1024L) -> {
                                     val hash = digest(f)
                                     if (hash != null) {
                                         val old = hashes.putIfAbsent(hash, f)
@@ -201,29 +209,29 @@ class MainActivity : Activity() {
                                 }
                             }
                         }
-                    }
+                    } catch (_: Exception) { inaccessible++ }
                 }
             }
-            try {
-                val tree = DocumentFile.fromTreeUri(this, uri)
-                if (tree != null) walk(tree, 0)
-            } catch (_: Exception) {}
+            val roots = try {
+                if (Build.VERSION.SDK_INT >= 30) getSystemService(StorageManager::class.java).storageVolumes.mapNotNull { it.directory }
+                else listOf(Environment.getExternalStorageDirectory())
+            } catch (_: Exception) { listOf(Environment.getExternalStorageDirectory()) }
+            roots.distinctBy { it.absolutePath }.forEach { walk(it, 0) }
             runOnUiThread {
                 found.clear()
                 found.addAll(items)
-                status.text = "Проверено файлов: $scanned. Найдено кандидатов: ${items.size}."
-                if (items.isEmpty()) results.addView(label("Подозрительных установщиков, крупных файлов и совпадений не найдено.", 14f, Color.WHITE, false))
+                status.text = "Проверено файлов: $scanned. Найдено: ${items.size}. Недоступных папок: $inaccessible."
+                if (items.isEmpty()) results.addView(label("Кандидатов на проверку не найдено.", 14f, Color.WHITE, false))
                 items.forEachIndexed { index, item -> addResultRow(index, item) }
                 scanButton.isEnabled = true
             }
         }
     }
 
-    private fun digest(file: DocumentFile): String? {
+    private fun digest(file: File): String? {
         return try {
             val md = MessageDigest.getInstance("SHA-256")
-            val input = contentResolver.openInputStream(file.uri) ?: return null
-            input.use {
+            file.inputStream().buffered().use {
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
                     val n = it.read(buffer)
@@ -280,11 +288,6 @@ class MainActivity : Activity() {
         bytes >= 1024L * 1024L -> "%.1f МБ".format(bytes / (1024.0 * 1024.0))
         bytes >= 1024L -> "%.0f КБ".format(bytes / 1024.0)
         else -> "$bytes Б"
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        selectedTree?.let { outState.putString("tree", it.toString()) }
-        super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
