@@ -20,7 +20,22 @@ s=s.replace('            onCommand(phrase)\n            scope.launch { dao.addMe
                     val title = phrase.substringAfter("задачу", "").trim().trimStart(':', '-', ' ')
                     if (title.isNotBlank()) { dao.addTask(Task(title = title)); dao.addMessage(ChatMessage(text = "Добавил задачу: $title", fromUser = false)); onSpeak("Добавил задачу") }
                     else onSpeak("Скажи: добавь задачу, затем название")
-                } else onCommand(phrase)
+                } else if (normalized.startsWith("запомни")) {
+                    val note = phrase.substringAfter("запомни").trim().trimStart(':', '-', ' ')
+                    if (note.isNotBlank()) { dao.addMemory(Memory(text = note)); dao.addMessage(ChatMessage(text = "Сохранил в памяти.", fromUser = false)); onSpeak("Сохранил в памяти.") }
+                    else onSpeak("Скажи, что именно запомнить.")
+                } else if (listOf("youtube", "карты", "навигатор", "будильник", "настройки", "позвони").any { normalized.contains(it) }) {
+                    onCommand(phrase)
+                } else {
+                    val answer = try {
+                        GeminiApi.ask(context, phrase, messages.takeLast(12).map { (if (it.fromUser) "Пользователь: " else "Вася: ") + it.text },
+                            memories.takeLast(20).map { it.text }, tasks.filter { !it.done }.take(30).map { it.title })
+                    } catch (e: Exception) {
+                        "Не удалось получить ответ от Gemini: " + (e.message ?: "проверь интернет и API-ключ")
+                    }
+                    dao.addMessage(ChatMessage(text = answer, fromUser = false))
+                    onSpeak(answer)
+                }
             }''')
 s=s.replace('listOf("Домой", "Цели", "Память", "Диалог").forEachIndexed', 'listOf("Домой", "Цели", "Память", "Задачи", "Диалог", "Помощь").forEachIndexed')
 s=s.replace('listOf(Icons.Default.Home, Icons.Default.Flag, Icons.Default.Book, Icons.Default.Chat)[i]', 'listOf(Icons.Default.Home, Icons.Default.Flag, Icons.Default.Book, Icons.Default.CheckCircle, Icons.Default.Chat, Icons.Default.Help)[i]')
