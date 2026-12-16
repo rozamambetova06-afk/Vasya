@@ -28,6 +28,20 @@ jobs:
           unzip -o Vasya_Android_Project.zip -d project
           test -f project/Vasya_Android_Project/settings.gradle.kts
 
+      - name: Inspect Android source architecture
+        working-directory: project/Vasya_Android_Project
+        run: |
+          echo "=== PROJECT FILES ==="
+          find app/src/main -type f | sort
+          echo "=== APP GRADLE ==="
+          cat app/build.gradle.kts
+          echo "=== MANIFEST ==="
+          cat app/src/main/AndroidManifest.xml
+          echo "=== MAIN ACTIVITY ==="
+          cat app/src/main/java/ru/vasya/lifeos/MainActivity.kt
+          echo "=== LOCAL DATA ==="
+          cat app/src/main/java/ru/vasya/lifeos/data/LocalData.kt
+
       - name: Fix Kotlin compile errors
         working-directory: project/Vasya_Android_Project
         run: |
