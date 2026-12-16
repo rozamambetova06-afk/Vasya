@@ -193,7 +193,7 @@ object GeminiKeyStore {
 }
 
 object GeminiApi {
-    private const val MODEL = "gemini-2.5-flash"
+    private const val MODEL = "gemini-3.8-flash"
 
     suspend fun ask(context: Context, prompt: String, history: List<String>,
                     memories: List<String>, tasks: List<String>): String = withContext(Dispatchers.IO) {
@@ -223,7 +223,7 @@ object GeminiApi {
             .put("contents", contents)
             .put("generationConfig", JSONObject().put("temperature", 0.7).put("maxOutputTokens", 1200))
 
-        val connection = (URL("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent?key=" + key)
+        val connection = (URL("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent")
             .openConnection() as HttpURLConnection)
         try {
             connection.requestMethod = "POST"
@@ -231,6 +231,7 @@ object GeminiApi {
             connection.readTimeout = 45000
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.setRequestProperty("x-goog-api-key", key)
             connection.outputStream.use { it.write(body.toString().toByteArray(StandardCharsets.UTF_8)) }
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
