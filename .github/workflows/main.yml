@@ -27,10 +27,22 @@ jobs:
           sudo apt-get install -y unzip
           unzip -o Vasya_Android_Project.zip -d project
           test -f project/Vasya_Android_Project/settings.gradle.kts
-          echo '--- MainActivity.kt lines 118-132 ---'
-          nl -ba project/Vasya_Android_Project/app/src/main/java/ru/vasya/lifeos/MainActivity.kt | sed -n '118,132p'
-          echo '--- MainActivity.kt lines 207-220 ---'
-          nl -ba project/Vasya_Android_Project/app/src/main/java/ru/vasya/lifeos/MainActivity.kt | sed -n '207,220p'
+
+      - name: Fix Kotlin compile errors
+        working-directory: project/Vasya_Android_Project
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/src/main/java/ru/vasya/lifeos/MainActivity.kt')
+          s = p.read_text()
+          s = s.replace('ChatMessage(text, true)', 'ChatMessage(text = text, fromUser = true)')
+          s = s.replace('ChatMessage(answer, false)', 'ChatMessage(text = answer, fromUser = false)')
+          s = s.replace('LazyColumn(Modifier.weight(1f).fillMaxWidth())', 'LazyColumn(Modifier.fillMaxWidth())')
+          p.write_text(s)
+          assert 'ChatMessage(text = text, fromUser = true)' in s
+          assert 'ChatMessage(text = answer, fromUser = false)' in s
+          assert 'LazyColumn(Modifier.weight(1f).fillMaxWidth())' not in s
+          PY
 
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
