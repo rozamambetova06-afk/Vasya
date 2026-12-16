@@ -1,4 +1,3 @@
-
 name: Build Android APK
 
 on:
@@ -9,7 +8,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -20,6 +18,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
       - name: Extract project
         run: |
           sudo apt-get update
@@ -28,17 +31,17 @@ jobs:
 
       - name: Build APK
         run: |
-          WRAPPER=$(find project -name gradlew -type f | head -n 1)
-          if [ -z "$WRAPPER" ]; then
-            echo "Файл gradlew не найден в архиве"
+          PROJECT_DIR="project/Vasya_Android_Project"
+          if [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
+            echo "Не найден settings.gradle.kts в $PROJECT_DIR"
+            find project -maxdepth 3 -type f
             exit 1
           fi
-          cd "$(dirname "$WRAPPER")"
-          chmod +x gradlew
-          ./gradlew assembleDebug
+          gradle -p "$PROJECT_DIR" assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Vasya-APK
-          path: project/**/build/outputs/apk/debug/*.apk
+          path: project/Vasya_Android_Project/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
