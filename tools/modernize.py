@@ -283,5 +283,5 @@ private fun AiSettingsPage(context: Context) {
     }
 }
 '''
-s=s.replace('private fun GuidePage() {', settings+'\n@Composable\nprivate fun GuidePage() {')
+s=s.replace('@Composable\nprivate fun GuidePage() {', settings+'\n@Composable\nprivate fun GuidePage() {')
 p.write_text(s)
