@@ -36,7 +36,7 @@ jobs:
             project/Vasya_Android_Project/settings.gradle.kts
             project/Vasya_Android_Project/build.gradle.kts
           if-no-files-found: error
-      - name: Fix Kotlin compile errors
+      - name: Apply Вася modernization\n        working-directory: project/Vasya_Android_Project\n        run: python3 ../../tools/modernize.py\n      - name: Fix Kotlin compile errors
         working-directory: project/Vasya_Android_Project
         run: |
           python3 - <<'PY'
