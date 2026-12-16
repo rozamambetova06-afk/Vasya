@@ -220,18 +220,21 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun digest(file: DocumentFile): String? = try {
-        val md = MessageDigest.getInstance("SHA-256")
-        contentResolver.openInputStream(file.uri)?.use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val n = input.read(buffer)
-                if (n <= 0) break
-                md.update(buffer, 0, n)
+    private fun digest(file: DocumentFile): String? {
+        return try {
+            val md = MessageDigest.getInstance("SHA-256")
+            val input = contentResolver.openInputStream(file.uri) ?: return null
+            input.use {
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val n = it.read(buffer)
+                    if (n <= 0) break
+                    md.update(buffer, 0, n)
+                }
             }
-        } ?: return null
-        md.digest().joinToString("") { "%02x".format(it) }
-    } catch (_: Exception) { null }
+            md.digest().joinToString("") { "%02x".format(it) }
+        } catch (_: Exception) { null }
+    }
 
     private fun addResultRow(index: Int, item: ScanItem) {
         val row = LinearLayout(this).apply {
