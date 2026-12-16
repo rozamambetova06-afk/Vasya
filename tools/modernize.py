@@ -221,7 +221,7 @@ object GeminiApi {
         val body = JSONObject()
             .put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", instruction))))
             .put("contents", contents)
-            .put("generationConfig", JSONObject().put("temperature", 0.7).put("maxOutputTokens", 1200))
+            .put("generationConfig", JSONObject().put("maxOutputTokens", 1200))
 
         val connection = (URL("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent")
             .openConnection() as HttpURLConnection)
