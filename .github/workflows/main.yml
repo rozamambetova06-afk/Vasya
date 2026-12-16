@@ -27,6 +27,10 @@ jobs:
           sudo apt-get install -y unzip
           unzip -o Vasya_Android_Project.zip -d project
           test -f project/Vasya_Android_Project/settings.gradle.kts
+          echo '--- MainActivity.kt lines 118-132 ---'
+          nl -ba project/Vasya_Android_Project/app/src/main/java/ru/vasya/lifeos/MainActivity.kt | sed -n '118,132p'
+          echo '--- MainActivity.kt lines 207-220 ---'
+          nl -ba project/Vasya_Android_Project/app/src/main/java/ru/vasya/lifeos/MainActivity.kt | sed -n '207,220p'
 
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
