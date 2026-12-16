@@ -66,8 +66,7 @@ class MainActivity : Activity() {
         content.addView(header)
         content.addView(label("УМНАЯ ОЧИСТКА УСТРОЙСТВА", 11f, cyan, true), lp(0, 8))
         val hero = panel()
-        hero.addView(label("Порядок начинается
-с точной проверки", 22f, Color.WHITE, true))
+        hero.addView(label("Порядок начинается\nс точной проверки", 22f, Color.WHITE, true))
         hero.addView(label("Без рекламы • без аккаунта • без облака • без ИИ", 12f, Color.LTGRAY, false), lp(0, 10))
         status = label("Сначала выбери папку, которую нужно проверить.", 14f, Color.WHITE, false)
         hero.addView(status, lp(0, 14))
