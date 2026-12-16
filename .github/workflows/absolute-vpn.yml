@@ -4,6 +4,7 @@ on:
     branches: [ absolute-vpn ]
     paths:
       - 'app/**'
+      - 'VPN_BUILD_TRIGGER.txt'
       - '*.gradle.kts'
       - 'gradle.properties'
       - '.github/workflows/absolute-vpn.yml'
