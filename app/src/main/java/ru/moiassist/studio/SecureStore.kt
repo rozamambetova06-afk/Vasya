@@ -18,7 +18,7 @@ class SecureStore(context: Context) {
         set(value) = prefs.edit().putString("endpoint", value.trim()).apply()
 
     var model: String
-        get() = prefs.getString("model", "") ?: ""
+        get() = prefs.getString("model", "gpt-6-astra") ?: "gpt-6-astra"
         set(value) = prefs.edit().putString("model", value.trim()).apply()
 
     var pemiusKey: String

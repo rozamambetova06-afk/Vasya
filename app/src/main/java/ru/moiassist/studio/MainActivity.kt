@@ -121,8 +121,8 @@ fun StudioApp() {
 
     LaunchedEffect(Unit) { loadProject(selectedProject) }
 
-    fun sendMessage() {
-        val text = prompt.trim()
+    fun sendMessage(voiceText: String? = null) {
+        val text = voiceText?.trim()?.takeIf { it.isNotBlank() } ?: prompt.trim()
         if (text.isEmpty() || busy) return
         messages.add(ChatMessage(text, true))
         apiHistory.add(ApiMessage("user", text))
@@ -176,6 +176,7 @@ fun StudioApp() {
                 }
                 apiHistory.add(ApiMessage("assistant", visibleAnswer))
                 messages.add(ChatMessage(visibleAnswer, false))
+                tts.speak(visibleAnswer, TextToSpeech.QUEUE_FLUSH, null, "moi-ai-answer")
                 workspace.saveHistory(activeProject.id, apiHistory.toList())
                 connectionLabel = "задача завершена"
             } catch (e: Exception) {
@@ -215,8 +216,10 @@ fun StudioApp() {
 
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (!spoken.isNullOrBlank()) prompt = listOf(prompt, spoken).filter { it.isNotBlank() }.joinToString(" ")
-        else voiceError = "Не удалось распознать речь. Попробуй ещё раз."
+        if (!spoken.isNullOrBlank()) {
+            voiceError = ""
+            sendMessage(spoken)
+        } else voiceError = "Не удалось распознать речь. Попробуй ещё раз."
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
@@ -313,13 +316,13 @@ fun StudioApp() {
             Column(Modifier.fillMaxWidth().background(Panel).padding(12.dp)) {
                 if (voiceError.isNotBlank()) Text(voiceError, color = Color(0xFFFFB45C), fontSize = 11.sp, modifier = Modifier.padding(bottom = 6.dp))
                 Row(Modifier.fillMaxWidth().background(Panel2, RoundedCornerShape(18.dp)).padding(8.dp), verticalAlignment = Alignment.Bottom) {
-                    BasicTextField(value = prompt, onValueChange = { prompt = it }, modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 11.dp), textStyle = androidx.compose.ui.text.TextStyle(color = White, fontSize = 14.sp), cursorBrush = androidx.compose.ui.graphics.SolidColor(Accent), decorationBox = { inner -> if (prompt.isEmpty()) Text("Опиши приложение или задачу…", color = Muted, fontSize = 14.sp); inner() })
+                    BasicTextField(value = prompt, onValueChange = { prompt = it }, modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 11.dp), textStyle = androidx.compose.ui.text.TextStyle(color = White, fontSize = 14.sp), cursorBrush = androidx.compose.ui.graphics.SolidColor(Accent), decorationBox = { inner -> if (prompt.isEmpty()) Text("Нажми микрофон и скажи, что создать…", color = Muted, fontSize = 14.sp); inner() })
                     IconButton(onClick = { voiceError = ""; permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }) { Icon(Icons.Default.Mic, "Голосовой ввод", tint = Accent) }
                     IconButton(onClick = { sendMessage() }, enabled = !busy && prompt.isNotBlank()) {
                         Icon(Icons.Default.Send, "Отправить", tint = if (prompt.isBlank() || busy) Muted else Accent)
                     }
                 }
-                Text("Роль: ${role.title}. Проект и переписка сохраняются на устройстве.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(start = 5.dp, top = 7.dp))
+                Text("Скажи задачу голосом — я отправлю её автоматически. Ответ озвучу вслух.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(start = 5.dp, top = 7.dp))
             }
         }
         if (showSettings) SettingsDialog(store, { showSettings = false }) {
