@@ -1,13 +1,18 @@
 package ru.moiassist.studio
 
+import android.Manifest
+import android.content.Intent
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -23,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 private val Bg = Color(0xFF10131A)
 private val Panel = Color(0xFF191E28)
@@ -46,16 +52,50 @@ data class ChatMessage(val text: String, val fromUser: Boolean)
 fun StudioApp() {
     val context = LocalContext.current
     val store = remember { SecureStore(context) }
+    val workspace = remember { WorkspaceStore(context) }
     val client = remember { PemiusClient() }
+    val github = remember { GitHubClient() }
+    val prefs = remember { context.getSharedPreferences("moi_ai_workspace", 0) }
+    var selectedProject by remember {
+        mutableStateOf(workspace.projects().firstOrNull { it.id == prefs.getString("active_project", null) }
+            ?: workspace.projects().firstOrNull())
+    }
+    var role by remember { mutableStateOf(AgentRole.DEVELOPER) }
     var prompt by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
     var showProjects by remember { mutableStateOf(false) }
+    var showCreateProject by remember { mutableStateOf(false) }
+    var showRepositories by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var repositories by remember { mutableStateOf<List<GitHubRepo>>(emptyList()) }
+    var githubError by remember { mutableStateOf("") }
     var connectionLabel by remember { mutableStateOf(if (store.pemiusKey.isBlank()) "не подключён" else "ключ сохранён") }
-    val messages = remember { mutableStateListOf(ChatMessage("Привет! Я — МОЙ ИИ. Подключи Pemius API в настройках, затем отправь задачу. Ответы будут приходить от выбранной языковой модели.", false)) }
+    val messages = remember { mutableStateListOf<ChatMessage>() }
     val apiHistory = remember { mutableStateListOf<ApiMessage>() }
-    val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    var roleMenu by remember { mutableStateOf(false) }
+    var projectName by remember { mutableStateOf("") }
+    var projectDescription by remember { mutableStateOf("") }
+    var voiceError by remember { mutableStateOf("") }
+    val tts = remember { TextToSpeech(context) { } }
+    DisposableEffect(tts) { onDispose { tts.shutdown() } }
+
+    fun loadProject(project: StudioProject?) {
+        selectedProject = project
+        messages.clear()
+        apiHistory.clear()
+        if (project != null) {
+            prefs.edit().putString("active_project", project.id).apply()
+            apiHistory.addAll(workspace.history(project.id))
+            apiHistory.forEach { messages.add(ChatMessage(it.content, it.role == "user")) }
+            if (messages.isEmpty()) messages.add(ChatMessage("Проект «${project.name}» открыт. Я работаю в роли «${role.title}». Опиши задачу: сначала уточним результат, затем подготовим изменения и проверим сборку.", false))
+        } else {
+            prefs.edit().remove("active_project").apply()
+            messages.add(ChatMessage("Привет! Я — МОЙ ИИ, помощник по созданию приложений. Создай проект, подключи Pemius API и опиши, что нужно разработать.", false))
+        }
+    }
+
+    LaunchedEffect(Unit) { loadProject(selectedProject) }
 
     fun sendMessage() {
         val text = prompt.trim()
@@ -66,20 +106,34 @@ fun StudioApp() {
         busy = true
         scope.launch {
             try {
-                val answer = client.complete(store.endpoint, store.model, store.pemiusKey, apiHistory.toList())
+                val system = ApiMessage("system", workspace.projectSystemPrompt(selectedProject, role))
+                val answer = client.complete(store.endpoint, store.model, store.pemiusKey, listOf(system) + apiHistory.toList())
                 apiHistory.add(ApiMessage("assistant", answer))
                 messages.add(ChatMessage(answer, false))
-                connectionLabel = "подключён"
+                selectedProject?.let { workspace.saveHistory(it.id, apiHistory.toList()) }
+                connectionLabel = "ответ получен"
             } catch (e: Exception) {
                 val reason = e.message ?: "Неизвестная ошибка соединения"
                 messages.add(ChatMessage("Не удалось получить ответ от Pemius. $reason", false))
                 connectionLabel = "ошибка"
-            } finally {
-                busy = false
-                if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
-            }
+            } finally { busy = false }
         }
-        scope.launch { listState.animateScrollToItem(messages.size - 1) }
+    }
+
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!spoken.isNullOrBlank()) prompt = listOf(prompt, spoken).filter { it.isNotBlank() }.joinToString(" ")
+        else voiceError = "Не удалось распознать речь. Попробуй ещё раз."
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "Скажи, какое приложение нужно создать")
+            }
+            runCatching { speechLauncher.launch(intent) }.onFailure { voiceError = "Голосовой ввод недоступен на этом устройстве." }
+        } else voiceError = "Для голосового ввода нужно разрешить доступ к микрофону."
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = Accent, background = Bg, surface = Panel, onSurface = White)) {
@@ -91,82 +145,182 @@ fun StudioApp() {
                 Spacer(Modifier.width(11.dp))
                 Column(Modifier.weight(1f)) {
                     Text("МОЙ ИИ", color = White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text("APP STUDIO · AI-разработчик", color = Muted, fontSize = 11.sp)
+                    Text(selectedProject?.name ?: "APP STUDIO · новый проект", color = Muted, fontSize = 11.sp, maxLines = 1)
                 }
                 IconButton(onClick = { showProjects = true }) { Icon(Icons.Default.FolderOpen, "Проекты", tint = White) }
+                IconButton(onClick = { showRepositories = true; githubError = ""; scope.launch {
+                    try { repositories = github.listRepositories(store.githubToken) }
+                    catch (e: Exception) { githubError = e.message ?: "Ошибка GitHub" }
+                } }) { Icon(Icons.Default.Code, "GitHub", tint = White) }
                 IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Tune, "Настройки", tint = White) }
             }
             HorizontalDivider(color = Color.White.copy(alpha = .07f))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatusChip("Pemius API", connectionLabel)
-                StatusChip("GitHub", if (store.githubToken.isBlank()) "не подключён" else "токен сохранён")
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    TextButton(onClick = { roleMenu = true }) {
+                        Icon(Icons.Default.Groups, null, tint = Accent, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(role.title, color = White, fontSize = 12.sp)
+                        Icon(Icons.Default.ExpandMore, null, tint = Muted)
+                    }
+                    DropdownMenu(expanded = roleMenu, onDismissRequest = { roleMenu = false }, modifier = Modifier.background(Panel)) {
+                        AgentRole.values().forEach { item ->
+                            DropdownMenuItem(text = { Text(item.title, color = White) }, onClick = { role = item; roleMenu = false })
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                StatusChip("Pemius", connectionLabel)
             }
-            LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
                 item {
                     Text("РАБОЧЕЕ ПРОСТРАНСТВО", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                     Spacer(Modifier.height(9.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FeatureTile("Архитектор", "План и структура", Icons.Default.AccountTree, Modifier.weight(1f))
-                        FeatureTile("Разработчик", "Код приложения", Icons.Default.Code, Modifier.weight(1f))
+                        FeatureTile("Архитектор", "ТЗ и структура", Icons.Default.AccountTree, Modifier.weight(1f)) { role = AgentRole.ARCHITECT }
+                        FeatureTile("Разработчик", "Исходный код", Icons.Default.Code, Modifier.weight(1f)) { role = AgentRole.DEVELOPER }
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FeatureTile("Тестировщик", "Поиск ошибок", Icons.Default.BugReport, Modifier.weight(1f))
-                        FeatureTile("Сборщик", "APK и релиз", Icons.Default.Android, Modifier.weight(1f))
+                        FeatureTile("Тестировщик", "Проверка ошибок", Icons.Default.BugReport, Modifier.weight(1f)) { role = AgentRole.TESTER }
+                        FeatureTile("Сборщик", "Gradle и APK", Icons.Default.Android, Modifier.weight(1f)) { role = AgentRole.BUILDER }
                     }
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(15.dp))
                 }
-                items(messages) { msg -> MessageBubble(msg) }
-                if (busy) item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)); Text("Запрашиваю модель…", color = Muted, fontSize = 12.sp) } }
+                items(messages) { msg -> MessageBubble(msg, onSpeak = {
+                    if (!msg.fromUser) tts.speak(msg.text, TextToSpeech.QUEUE_FLUSH, null, "moi-ai-answer")
+                }) }
+                if (busy) item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)); Text("Модель обрабатывает задачу…", color = Muted, fontSize = 12.sp) } }
             }
             Column(Modifier.fillMaxWidth().background(Panel).padding(12.dp)) {
+                if (voiceError.isNotBlank()) Text(voiceError, color = Color(0xFFFFB45C), fontSize = 11.sp, modifier = Modifier.padding(bottom = 6.dp))
                 Row(Modifier.fillMaxWidth().background(Panel2, RoundedCornerShape(18.dp)).padding(8.dp), verticalAlignment = Alignment.Bottom) {
                     BasicTextField(value = prompt, onValueChange = { prompt = it }, modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 11.dp), textStyle = androidx.compose.ui.text.TextStyle(color = White, fontSize = 14.sp), cursorBrush = androidx.compose.ui.graphics.SolidColor(Accent), decorationBox = { inner -> if (prompt.isEmpty()) Text("Опиши приложение или задачу…", color = Muted, fontSize = 14.sp); inner() })
+                    IconButton(onClick = { voiceError = ""; permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) }) { Icon(Icons.Default.Mic, "Голосовой ввод", tint = Accent) }
                     IconButton(onClick = { sendMessage() }, enabled = !busy && prompt.isNotBlank()) {
                         Icon(Icons.Default.Send, "Отправить", tint = if (prompt.isBlank() || busy) Muted else Accent)
                     }
                 }
-                Text("Сообщения отправляются в Pemius API. Для начала работы укажи действующую модель и ключ.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(start = 5.dp, top = 7.dp))
+                Text("Роль: ${role.title}. Проект и переписка сохраняются на устройстве.", color = Muted, fontSize = 10.sp, modifier = Modifier.padding(start = 5.dp, top = 7.dp))
             }
         }
-        if (showSettings) {
-            SettingsDialog(
-                store = store,
-                onDismiss = { showSettings = false },
-                onSaved = { connectionLabel = if (store.pemiusKey.isBlank()) "не подключён" else "ключ сохранён" }
-            )
+        if (showSettings) SettingsDialog(store, { showSettings = false }) {
+            connectionLabel = if (store.pemiusKey.isBlank()) "не подключён" else "ключ сохранён"
         }
-        if (showProjects) AlertDialog(
-            onDismissRequest = { showProjects = false }, containerColor = Panel,
-            title = { Text("Проекты", color = White) },
-            text = { Text("Менеджер проектов и операции с файлами GitHub ещё не подключены. Сейчас работает базовый чат с Pemius и защищённое хранение учётных данных.", color = Muted) },
-            confirmButton = { TextButton(onClick = { showProjects = false }) { Text("Закрыть") } }
+        if (showProjects) ProjectsDialog(
+            projects = workspace.projects(),
+            selectedId = selectedProject?.id,
+            onCreate = { showProjects = false; showCreateProject = true },
+            onSelect = { loadProject(it); showProjects = false },
+            onDelete = { workspace.deleteProject(it); if (selectedProject?.id == it) loadProject(workspace.projects().firstOrNull { p -> p.id != it }) }
+        )
+        if (showCreateProject) CreateProjectDialog(
+            name = projectName, description = projectDescription,
+            onName = { projectName = it }, onDescription = { projectDescription = it },
+            onDismiss = { showCreateProject = false },
+            onCreate = {
+                if (projectName.isNotBlank()) {
+                    val p = workspace.createProject(projectName, projectDescription)
+                    projectName = ""; projectDescription = ""; showCreateProject = false; loadProject(p)
+                }
+            }
+        )
+        if (showRepositories) RepositoriesDialog(
+            repositories = repositories, error = githubError, onDismiss = { showRepositories = false },
+            onSelect = { repo ->
+                selectedProject?.let { p -> workspace.saveProject(p.copy(repo = repo.fullName, branch = repo.defaultBranch)); loadProject(p.copy(repo = repo.fullName, branch = repo.defaultBranch)) }
+                showRepositories = false
+            }
         )
     }
 }
 
 @Composable fun StatusChip(name: String, state: String) {
-    Row(Modifier.background(Panel, CircleShape).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(6.dp).background(if (state == "подключён") Color(0xFF54D69A) else Color(0xFFFFB45C), CircleShape))
+    Row(Modifier.background(Panel, CircleShape).padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(6.dp).background(if (state.contains("ответ")) Color(0xFF54D69A) else Color(0xFFFFB45C), CircleShape))
         Spacer(Modifier.width(6.dp)); Text(name, color = White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.width(5.dp)); Text(state, color = Muted, fontSize = 10.sp)
     }
 }
 
-@Composable fun FeatureTile(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
-    Column(modifier.background(Panel, RoundedCornerShape(15.dp)).padding(12.dp)) {
-        Icon(icon, null, tint = Accent, modifier = Modifier.size(19.dp)); Spacer(Modifier.height(9.dp))
-        Text(title, color = White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp); Text(subtitle, color = Muted, fontSize = 10.sp)
+@Composable fun FeatureTile(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    Surface(onClick = onClick, modifier = modifier, color = Panel, shape = RoundedCornerShape(15.dp)) {
+        Column(Modifier.padding(12.dp)) {
+            Icon(icon, null, tint = Accent, modifier = Modifier.size(19.dp)); Spacer(Modifier.height(9.dp))
+            Text(title, color = White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp); Text(subtitle, color = Muted, fontSize = 10.sp)
+        }
     }
 }
 
-@Composable fun MessageBubble(msg: ChatMessage) {
+@Composable fun MessageBubble(msg: ChatMessage, onSpeak: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (msg.fromUser) Arrangement.End else Arrangement.Start) {
-        Column(Modifier.widthIn(max = 310.dp).background(if (msg.fromUser) Accent.copy(alpha = .20f) else Panel, RoundedCornerShape(16.dp)).padding(13.dp)) {
-            Text(if (msg.fromUser) "ТЫ" else "МОЙ ИИ · PEMIUS", color = if (msg.fromUser) Accent else Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp)
+        Column(Modifier.widthIn(max = 320.dp).background(if (msg.fromUser) Accent.copy(alpha = .20f) else Panel, RoundedCornerShape(16.dp)).padding(13.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (msg.fromUser) "ТЫ" else "МОЙ ИИ", color = if (msg.fromUser) Accent else Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp)
+                if (!msg.fromUser) { Spacer(Modifier.weight(1f)); IconButton(onClick = onSpeak, modifier = Modifier.size(25.dp)) { Icon(Icons.Default.VolumeUp, "Озвучить", tint = Muted, modifier = Modifier.size(16.dp)) } }
+            }
             Spacer(Modifier.height(5.dp)); Text(msg.text, color = White, fontSize = 13.sp, lineHeight = 19.sp)
         }
     }
+}
+
+@Composable fun ProjectsDialog(projects: List<StudioProject>, selectedId: String?, onCreate: () -> Unit, onSelect: (StudioProject) -> Unit, onDelete: (String) -> Unit) {
+    AlertDialog(onDismissRequest = onCreate, containerColor = Panel,
+        title = { Text("Мои проекты", color = White) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (projects.isEmpty()) Text("Пока нет проектов. Создай первый — его переписка и память будут храниться отдельно.", color = Muted)
+            projects.forEach { p ->
+                Row(Modifier.fillMaxWidth().background(Panel2, RoundedCornerShape(10.dp)).padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, color = White, fontWeight = FontWeight.SemiBold)
+                        Text(if (p.repo.isBlank()) "GitHub не привязан" else p.repo, color = Muted, fontSize = 10.sp)
+                    }
+                    if (p.id == selectedId) Icon(Icons.Default.CheckCircle, null, tint = Accent)
+                    TextButton(onClick = { onSelect(p) }) { Text("Открыть", color = Accent) }
+                    IconButton(onClick = { onDelete(p.id) }) { Icon(Icons.Default.DeleteOutline, null, tint = Muted) }
+                }
+            }
+        } },
+        confirmButton = { TextButton(onClick = onCreate) { Text("Новый проект", color = Accent) } },
+        dismissButton = { TextButton(onClick = onCreate) { Text("Закрыть", color = Muted) } }
+    )
+}
+
+@Composable fun CreateProjectDialog(name: String, description: String, onName: (String) -> Unit, onDescription: (String) -> Unit, onDismiss: () -> Unit, onCreate: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Panel,
+        title = { Text("Новый проект", color = White) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsField("Название", name, onName)
+            SettingsField("Что создаём?", description, onDescription)
+        } },
+        confirmButton = { TextButton(onClick = onCreate, enabled = name.isNotBlank()) { Text("Создать", color = Accent) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена", color = Muted) } }
+    )
+}
+
+@Composable fun RepositoriesDialog(repositories: List<GitHubRepo>, error: String, onDismiss: () -> Unit, onSelect: (GitHubRepo) -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Panel,
+        title = { Text("Репозитории GitHub", color = White) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            if (error.isNotBlank()) Text(error, color = Color(0xFFFFB45C), fontSize = 12.sp)
+            if (repositories.isEmpty() && error.isBlank()) Text("Загружаю список… или репозитории не найдены.", color = Muted)
+            repositories.forEach { repo ->
+                Surface(onClick = { onSelect(repo) }, color = Panel2, shape = RoundedCornerShape(9.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Code, null, tint = Accent)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) { Text(repo.fullName, color = White, fontSize = 12.sp); Text("Ветка: ${repo.defaultBranch}", color = Muted, fontSize = 10.sp) }
+                        if (repo.private) Text("PRIVATE", color = Muted, fontSize = 8.sp)
+                    }
+                }
+            }
+        } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть", color = Accent) } }
+    )
 }
 
 @Composable fun SettingsDialog(store: SecureStore, onDismiss: () -> Unit, onSaved: () -> Unit) {
@@ -174,30 +328,21 @@ fun StudioApp() {
     var model by remember { mutableStateOf(store.model) }
     var apiKey by remember { mutableStateOf(store.pemiusKey) }
     var githubToken by remember { mutableStateOf(store.githubToken) }
-    AlertDialog(
-        onDismissRequest = onDismiss, containerColor = Panel,
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Panel,
         title = { Text("Подключения", color = White) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("PEMIUS API", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                SettingsField("Адрес API", endpoint, { endpoint = it })
-                SettingsField("ID модели из каталога Pemius", model, { model = it })
-                SettingsField("API-ключ", apiKey, { apiKey = it }, secret = true)
-                Spacer(Modifier.height(3.dp)); Text("GITHUB", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                SettingsField("Personal access token", githubToken, { githubToken = it }, secret = true)
-                Text("Ключи сохраняются в зашифрованном локальном хранилище Android. Не отправляй их в чат и не добавляй в Git.", color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                store.endpoint = endpoint
-                store.model = model
-                store.pemiusKey = apiKey
-                store.githubToken = githubToken
-                onSaved()
-                onDismiss()
-            }) { Text("Сохранить", color = Accent) }
-        },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("PEMIUS API", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            SettingsField("Адрес API", endpoint, { endpoint = it })
+            SettingsField("ID модели из каталога Pemius", model, { model = it })
+            SettingsField("API-ключ", apiKey, { apiKey = it }, secret = true)
+            Text("GITHUB", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            SettingsField("Personal access token", githubToken, { githubToken = it }, secret = true)
+            Text("Секреты хранятся в зашифрованном хранилище Android и не отправляются в историю чата.", color = Muted, fontSize = 10.sp)
+        } },
+        confirmButton = { TextButton(onClick = {
+            store.endpoint = endpoint; store.model = model; store.pemiusKey = apiKey; store.githubToken = githubToken
+            onSaved(); onDismiss()
+        }) { Text("Сохранить", color = Accent) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена", color = Muted) } }
     )
 }
@@ -205,6 +350,8 @@ fun StudioApp() {
 @Composable fun SettingsField(label: String, value: String, onChange: (String) -> Unit, secret: Boolean = false) {
     Column {
         Text(label, color = Muted, fontSize = 10.sp); Spacer(Modifier.height(4.dp))
-        BasicTextField(value, onChange, modifier = Modifier.fillMaxWidth().background(Panel2, RoundedCornerShape(9.dp)).padding(10.dp), textStyle = androidx.compose.ui.text.TextStyle(color = White, fontSize = 12.sp), singleLine = true, visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
+        BasicTextField(value, onChange, modifier = Modifier.fillMaxWidth().background(Panel2, RoundedCornerShape(9.dp)).padding(10.dp),
+            textStyle = androidx.compose.ui.text.TextStyle(color = White, fontSize = 12.sp), singleLine = true,
+            visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
     }
 }
