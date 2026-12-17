@@ -1,6 +1,8 @@
 name: Android build
 on:
   workflow_dispatch:
+  push:
+    branches: ['moi-ai-studio-build']
 permissions:
   contents: read
   actions: read
