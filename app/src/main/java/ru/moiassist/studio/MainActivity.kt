@@ -412,6 +412,7 @@ fun StudioApp() {
                     finally { sourceLoading = false }
                 }
             },
+            onBack = { sourcePath = ""; sourceContent = ""; sourceError = "" },
             onDismiss = { showSource = false }
         )
         if (showRepositories) RepositoriesDialog(
@@ -588,7 +589,7 @@ fun StudioApp() {
 
 @Composable fun SourceCodeDialog(
     files: List<GitHubTreeFile>, selectedPath: String, content: String,
-    loading: Boolean, error: String, onOpen: (GitHubTreeFile) -> Unit, onDismiss: () -> Unit
+    loading: Boolean, error: String, onOpen: (GitHubTreeFile) -> Unit, onBack: () -> Unit, onDismiss: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -613,7 +614,7 @@ fun StudioApp() {
                     }
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { onOpen(GitHubTreeFile("", "", 0)) }) { Text("← Файлы", color = Accent) }
+                        TextButton(onClick = onBack) { Text("← Файлы", color = Accent) }
                         Text(selectedPath, color = Muted, fontSize = 9.sp, maxLines = 2)
                     }
                     Text(content, color = White, fontSize = 9.sp, lineHeight = 12.sp,
