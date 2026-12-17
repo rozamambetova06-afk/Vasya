@@ -131,6 +131,12 @@ class GitHubClient {
         return "https://github.com/$repo/commit/$commitSha"
     }
 
+    suspend fun ensureBranchFromDefault(token: String, repo: String, newBranch: String): String {
+        val repository = JSONObject(execute(request("https://api.github.com/repos/$repo", token).build()))
+        val defaultBranch = repository.optString("default_branch").ifBlank { "main" }
+        return ensureBranch(token, repo, defaultBranch, newBranch)
+    }
+
     suspend fun ensureBranch(token: String, repo: String, baseBranch: String, newBranch: String): String {
         val url = api(repo, "git/ref/heads/${enc(newBranch)}")
         val existing = runCatching { execute(request(url, token).build()) }.getOrNull()
