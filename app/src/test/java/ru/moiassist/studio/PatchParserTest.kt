@@ -8,7 +8,7 @@ import org.junit.Test
 class PatchParserTest {
     @Test fun parsesMultipleCompleteFiles() {
         val response = """План готов.
-            <MOI_PATCH>{"summary":"Add screen","files":[{"path":"app/src/Main.kt","content":"package test\\nclass Main"},{"path":"README.md","content":"hello"}]}</MOI_PATCH>
+            <MOI_PATCH>{"summary":"Add screen","files":[{"path":"app/src/Main.kt","content":"package test\nclass Main"},{"path":"README.md","content":"hello"}]}</MOI_PATCH>
             Изменения подготовлены."""
         val patch = PatchParser.parse(response)!!
         assertEquals("Add screen", patch.summary)
