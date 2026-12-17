@@ -170,16 +170,34 @@ fun StudioApp() {
             } catch (e: Exception) {
                 val reason = e.message ?: "Неизвестная ошибка соединения"
                 val isGitHub = reason.contains("GitHub HTTP", ignoreCase = true)
-                val userMessage = when {
-                    reason.contains("GitHub HTTP 403", ignoreCase = true) ->
-                        "GitHub отказал в доступе (HTTP 403). Для автоматического создания приватного репозитория нужен Personal access token (classic) с разрешениями repo и workflow. Проверь, что токен именно classic и что при создании отмечены эти разрешения. Обнови токен в настройках МОЙ ИИ. Текущий проект сохранён на телефоне.\n\nТехническая причина: $reason"
-                    reason.contains("GitHub HTTP 401", ignoreCase = true) ->
-                        "GitHub не принял токен (HTTP 401). Проверь его и сохрани заново в настройках. Текущий проект сохранён на телефоне."
-                    isGitHub -> "Ошибка GitHub. Проект сохранён на телефоне. $reason"
-                    else -> "Не удалось выполнить запрос к Pemius или обработать ответ. $reason"
+                if (reason.contains("GitHub HTTP 403", ignoreCase = true) && selectedProject?.repo.isNullOrBlank()) {
+                    // Repository creation may be blocked for fine-grained or under-scoped tokens.
+                    // Fall back to a repository the user already owns instead of stopping at POST /user/repos.
+                    val available = runCatching { github.listRepositories(store.githubToken) }.getOrDefault(emptyList())
+                    if (available.isNotEmpty()) {
+                        if (messages.lastOrNull()?.fromUser == true) messages.removeAt(messages.lastIndex)
+                        if (apiHistory.lastOrNull()?.role == "user") apiHistory.removeAt(apiHistory.lastIndex)
+                        prompt = text
+                        repositories = available
+                        githubError = "Токен не разрешает создавать новый репозиторий. Выбери свой существующий репозиторий — МОЙ ИИ создаст в нём отдельную рабочую ветку и продолжит задачу. Твой исходный проект не будет перезаписан."
+                        showRepositories = true
+                        connectionLabel = "нужен выбор GitHub"
+                    } else {
+                        messages.add(ChatMessage("GitHub запретил создание нового репозитория (HTTP 403), и не удалось получить список доступных репозиториев. Нужен токен с доступом к репозиториям. Текущий проект сохранён на телефоне. $reason", false))
+                        connectionLabel = "ошибка GitHub"
+                    }
+                } else {
+                    val userMessage = when {
+                        reason.contains("GitHub HTTP 403", ignoreCase = true) ->
+                            "GitHub отказал в доступе (HTTP 403). Проверь тип токена и разрешения repo и workflow. $reason"
+                        reason.contains("GitHub HTTP 401", ignoreCase = true) ->
+                            "GitHub не принял токен (HTTP 401). Проверь его и сохрани заново в настройках."
+                        isGitHub -> "Ошибка GitHub. Проект сохранён на телефоне. $reason"
+                        else -> "Не удалось выполнить запрос к Pemius или обработать ответ. $reason"
+                    }
+                    messages.add(ChatMessage(userMessage, false))
+                    connectionLabel = if (isGitHub) "ошибка GitHub" else "ошибка Pemius"
                 }
-                messages.add(ChatMessage(userMessage, false))
-                connectionLabel = if (isGitHub) "ошибка GitHub" else "ошибка Pemius"
             } finally { busy = false }
         }
     }
