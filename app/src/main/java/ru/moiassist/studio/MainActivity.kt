@@ -125,6 +125,8 @@ fun StudioApp() {
                 val system = ApiMessage("system", workspace.projectSystemPrompt(project, role) + treeContext)
                 val answer = client.complete(store.endpoint, store.model, store.pemiusKey, listOf(system) + apiHistory.toList())
                 val patch = runCatching { PatchParser.parse(answer) }.getOrNull()
+                val updatedMemory = PatchParser.memory(answer)
+                if (updatedMemory != null && project != null) workspace.updateMemory(project, updatedMemory)
                 var visibleAnswer = PatchParser.visibleText(answer)
                 if (patch != null) {
                     if (project == null || project.repo.isBlank()) {
