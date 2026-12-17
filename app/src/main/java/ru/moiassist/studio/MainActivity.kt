@@ -106,11 +106,27 @@ fun StudioApp() {
         busy = true
         scope.launch {
             try {
-                val system = ApiMessage("system", workspace.projectSystemPrompt(selectedProject, role))
+                val project = selectedProject
+                val treeContext = if (project != null && project.repo.isNotBlank()) {
+                    val paths = github.listFiles(store.githubToken, project.repo, project.branch)
+                    " \nФАЙЛЫ ПОДКЛЮЧЁННОГО РЕПОЗИТОРИЯ (путь и размер):\n" +
+                        paths.take(180).joinToString("\n") { "${it.path} (${it.size} bytes)" }
+                } else ""
+                val system = ApiMessage("system", workspace.projectSystemPrompt(project, role) + treeContext)
                 val answer = client.complete(store.endpoint, store.model, store.pemiusKey, listOf(system) + apiHistory.toList())
-                apiHistory.add(ApiMessage("assistant", answer))
-                messages.add(ChatMessage(answer, false))
-                selectedProject?.let { workspace.saveHistory(it.id, apiHistory.toList()) }
+                val patch = runCatching { PatchParser.parse(answer) }.getOrNull()
+                var visibleAnswer = PatchParser.visibleText(answer)
+                if (patch != null) {
+                    if (project == null || project.repo.isBlank()) {
+                        visibleAnswer += "\n\nИИ подготовил изменения, но для их записи сначала привяжи GitHub-репозиторий к проекту."
+                    } else {
+                        val commitUrl = github.commitFiles(store.githubToken, project.repo, project.branch, patch.files, patch.summary)
+                        visibleAnswer += "\n\nИзменения записаны в GitHub одним коммитом. Файлов: ${patch.files.size}.\n${commitUrl}\nСборка Android запускается автоматически после отправки коммита."
+                    }
+                }
+                apiHistory.add(ApiMessage("assistant", visibleAnswer))
+                messages.add(ChatMessage(visibleAnswer, false))
+                project?.let { workspace.saveHistory(it.id, apiHistory.toList()) }
                 connectionLabel = "ответ получен"
             } catch (e: Exception) {
                 val reason = e.message ?: "Неизвестная ошибка соединения"
@@ -233,7 +249,19 @@ fun StudioApp() {
         if (showRepositories) RepositoriesDialog(
             repositories = repositories, error = githubError, onDismiss = { showRepositories = false },
             onSelect = { repo ->
-                selectedProject?.let { p -> workspace.saveProject(p.copy(repo = repo.fullName, branch = repo.defaultBranch)); loadProject(p.copy(repo = repo.fullName, branch = repo.defaultBranch)) }
+                val project = selectedProject
+                if (project != null) scope.launch {
+                    try {
+                        val safeName = project.name.lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-').take(24).ifBlank { "project" }
+                        val branch = "moi-ai/$safeName-${project.id.take(8)}"
+                        github.ensureBranch(store.githubToken, repo.fullName, repo.defaultBranch, branch)
+                        val updated = project.copy(repo = repo.fullName, branch = branch)
+                        workspace.saveProject(updated)
+                        loadProject(updated)
+                    } catch (e: Exception) {
+                        githubError = e.message ?: "Не удалось создать рабочую ветку"
+                    }
+                }
                 showRepositories = false
             }
         )
