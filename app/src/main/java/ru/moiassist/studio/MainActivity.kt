@@ -3,6 +3,10 @@ package ru.moiassist.studio
 import android.Manifest
 import android.content.Intent
 import android.os.Bundle
+import android.os.Build
+import android.net.Uri
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
@@ -270,6 +274,20 @@ fun StudioApp() {
         if (showBuilds) BuildsDialog(
             runs = buildRuns, error = buildError, downloadedApk = downloadedApk,
             onDismiss = { showBuilds = false },
+            onInstall = {
+                val file = java.io.File(downloadedApk)
+                if (file.exists()) {
+                    if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
+                        val settingsIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+                        context.startActivity(settingsIntent)
+                    } else {
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                        val installIntent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(installIntent)
+                    }
+                }
+            },
             onRepair = { run ->
                 val p = selectedProject
                 if (p != null && !busy) scope.launch {
@@ -335,13 +353,16 @@ fun StudioApp() {
 
 @Composable fun BuildsDialog(
     runs: List<GitHubRun>, error: String, downloadedApk: String,
-    onDismiss: () -> Unit, onRefresh: () -> Unit, onRepair: (GitHubRun) -> Unit, onDownload: (GitHubRun) -> Unit
+    onDismiss: () -> Unit, onRefresh: () -> Unit, onInstall: () -> Unit, onRepair: (GitHubRun) -> Unit, onDownload: (GitHubRun) -> Unit
 ) {
     AlertDialog(onDismissRequest = onDismiss, containerColor = Panel,
         title = { Text("Сборки Android", color = White) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
             if (error.isNotBlank()) Text(error, color = if (error.startsWith("Скачиваю")) Accent else Color(0xFFFFB45C), fontSize = 11.sp)
-            if (downloadedApk.isNotBlank()) Text("APK сохранён внутри приложения:\n$downloadedApk", color = Color(0xFF54D69A), fontSize = 11.sp)
+            if (downloadedApk.isNotBlank()) {
+                Text("APK скачан в папку приложения Downloads.", color = Color(0xFF54D69A), fontSize = 11.sp)
+                TextButton(onClick = onInstall) { Icon(Icons.Default.Android, null, tint = Accent); Spacer(Modifier.width(5.dp)); Text("Установить APK", color = Accent) }
+            }
             if (runs.isEmpty()) Text("Сборки не найдены. После коммита GitHub Actions должен запустить проверку.", color = Muted, fontSize = 12.sp)
             runs.take(8).forEach { run ->
                 Column(Modifier.fillMaxWidth().background(Panel2, RoundedCornerShape(10.dp)).padding(10.dp)) {
