@@ -17,6 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -40,6 +42,8 @@ private val Panel2 = Color(0xFF222A37)
 private val Accent = Color(0xFF8B7CFF)
 private val Muted = Color(0xFF9AA5B5)
 private val White = Color(0xFFF4F6FA)
+private const val SELF_SOURCE_REPO = "rozamambetova06-afk/Vasya"
+private const val SELF_SOURCE_BRANCH = "moi-ai-studio-build"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +74,12 @@ fun StudioApp() {
     var showProjects by remember { mutableStateOf(false) }
     var showCreateProject by remember { mutableStateOf(false) }
     var showRepositories by remember { mutableStateOf(false) }
+    var showSource by remember { mutableStateOf(false) }
+    var sourceFiles by remember { mutableStateOf<List<GitHubTreeFile>>(emptyList()) }
+    var sourcePath by remember { mutableStateOf("") }
+    var sourceContent by remember { mutableStateOf("") }
+    var sourceError by remember { mutableStateOf("") }
+    var sourceLoading by remember { mutableStateOf(false) }
     var showBuilds by remember { mutableStateOf(false) }
     var buildRuns by remember { mutableStateOf<List<GitHubRun>>(emptyList()) }
     var buildError by remember { mutableStateOf("") }
@@ -243,6 +253,18 @@ fun StudioApp() {
                     try { repositories = github.listRepositories(store.githubToken) }
                     catch (e: Exception) { githubError = e.message ?: "Ошибка GitHub" }
                 } }) { Icon(Icons.Default.Code, "GitHub", tint = White) }
+                IconButton(onClick = {
+                    showSource = true; sourceError = ""; sourcePath = ""; sourceContent = ""; sourceLoading = true
+                    scope.launch {
+                        try {
+                            require(store.githubToken.isNotBlank()) { "Добавь GitHub token в настройках, чтобы читать исходный код." }
+                            sourceFiles = github.listFiles(store.githubToken, SELF_SOURCE_REPO, SELF_SOURCE_BRANCH)
+                                .filter { it.path.endsWith(".kt") || it.path.endsWith(".kts") || it.path.endsWith(".xml") || it.path.endsWith(".yml") || it.path.endsWith(".properties") || it.path.endsWith(".toml") }
+                                .sortedBy { it.path }
+                        } catch (e: Exception) { sourceError = e.message ?: "Не удалось прочитать исходный код" }
+                        finally { sourceLoading = false }
+                    }
+                }) { Icon(Icons.Default.Terminal, "Мой исходный код", tint = Accent) }
                 IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Tune, "Настройки", tint = White) }
             }
             HorizontalDivider(color = Color.White.copy(alpha = .07f))
@@ -378,6 +400,19 @@ fun StudioApp() {
                     } catch (e: Exception) { buildError = e.message ?: "Не удалось скачать APK" }
                 }
             }
+        )
+        if (showSource) SourceCodeDialog(
+            files = sourceFiles, selectedPath = sourcePath, content = sourceContent,
+            loading = sourceLoading, error = sourceError,
+            onOpen = { file ->
+                sourcePath = file.path; sourceLoading = true; sourceError = ""
+                scope.launch {
+                    try { sourceContent = github.readFile(store.githubToken, SELF_SOURCE_REPO, file.path, SELF_SOURCE_BRANCH).content }
+                    catch (e: Exception) { sourceError = e.message ?: "Не удалось открыть файл" }
+                    finally { sourceLoading = false }
+                }
+            },
+            onDismiss = { showSource = false }
         )
         if (showRepositories) RepositoriesDialog(
             repositories = repositories, error = githubError, onDismiss = { showRepositories = false },
@@ -548,4 +583,44 @@ fun StudioApp() {
             textStyle = androidx.compose.ui.text.TextStyle(color = White, fontSize = 12.sp), singleLine = true,
             visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None)
     }
+}
+
+
+@Composable fun SourceCodeDialog(
+    files: List<GitHubTreeFile>, selectedPath: String, content: String,
+    loading: Boolean, error: String, onOpen: (GitHubTreeFile) -> Unit, onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Panel,
+        title = { Text("Исходный код МОЙ ИИ", color = White) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.heightIn(max = 520.dp)) {
+                Text("Источник: $SELF_SOURCE_REPO · $SELF_SOURCE_BRANCH", color = Muted, fontSize = 9.sp)
+                if (error.isNotBlank()) Text(error, color = Color(0xFFFFB45C), fontSize = 11.sp)
+                if (loading) Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(7.dp)); Text("Читаю GitHub…", color = Muted, fontSize = 11.sp)
+                }
+                if (selectedPath.isBlank()) {
+                    Text("Файлы исходного кода", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        items(files) { file ->
+                            TextButton(onClick = { onOpen(file) }, modifier = Modifier.fillMaxWidth()) {
+                                Text(file.path, color = White, fontSize = 10.sp, maxLines = 2)
+                            }
+                        }
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { onOpen(GitHubTreeFile("", "", 0)) }) { Text("← Файлы", color = Accent) }
+                        Text(selectedPath, color = Muted, fontSize = 9.sp, maxLines = 2)
+                    }
+                    Text(content, color = White, fontSize = 9.sp, lineHeight = 12.sp,
+                        modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()))
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Закрыть", color = Accent) } }
+    )
 }
