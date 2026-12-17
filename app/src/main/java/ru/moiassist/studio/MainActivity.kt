@@ -85,8 +85,13 @@ fun StudioApp() {
     var projectName by remember { mutableStateOf("") }
     var projectDescription by remember { mutableStateOf("") }
     var voiceError by remember { mutableStateOf("") }
-    val tts = remember { TextToSpeech(context) { } }
-    LaunchedEffect(tts) { tts.language = Locale("ru", "RU") }
+    val tts = remember {
+        lateinit var engine: TextToSpeech
+        engine = TextToSpeech(context) { status ->
+            if (status == TextToSpeech.SUCCESS) engine.language = Locale("ru", "RU")
+        }
+        engine
+    }
     DisposableEffect(tts) { onDispose { tts.shutdown() } }
 
     fun loadProject(project: StudioProject?) {
