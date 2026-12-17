@@ -215,6 +215,7 @@ fun StudioApp() {
             projects = workspace.projects(),
             selectedId = selectedProject?.id,
             onCreate = { showProjects = false; showCreateProject = true },
+            onDismiss = { showProjects = false },
             onSelect = { loadProject(it); showProjects = false },
             onDelete = { workspace.deleteProject(it); if (selectedProject?.id == it) loadProject(workspace.projects().firstOrNull { p -> p.id != it }) }
         )
@@ -268,8 +269,8 @@ fun StudioApp() {
     }
 }
 
-@Composable fun ProjectsDialog(projects: List<StudioProject>, selectedId: String?, onCreate: () -> Unit, onSelect: (StudioProject) -> Unit, onDelete: (String) -> Unit) {
-    AlertDialog(onDismissRequest = onCreate, containerColor = Panel,
+@Composable fun ProjectsDialog(projects: List<StudioProject>, selectedId: String?, onCreate: () -> Unit, onDismiss: () -> Unit, onSelect: (StudioProject) -> Unit, onDelete: (String) -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Panel,
         title = { Text("Мои проекты", color = White) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (projects.isEmpty()) Text("Пока нет проектов. Создай первый — его переписка и память будут храниться отдельно.", color = Muted)
@@ -286,7 +287,7 @@ fun StudioApp() {
             }
         } },
         confirmButton = { TextButton(onClick = onCreate) { Text("Новый проект", color = Accent) } },
-        dismissButton = { TextButton(onClick = onCreate) { Text("Закрыть", color = Muted) } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Закрыть", color = Muted) } }
     )
 }
 
