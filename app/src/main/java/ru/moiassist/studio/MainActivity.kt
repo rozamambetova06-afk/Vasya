@@ -113,8 +113,14 @@ fun StudioApp() {
                 val project = selectedProject
                 val treeContext = if (project != null && project.repo.isNotBlank()) {
                     val paths = github.listFiles(store.githubToken, project.repo, project.branch)
-                    " \nФАЙЛЫ ПОДКЛЮЧЁННОГО РЕПОЗИТОРИЯ (путь и размер):\n" +
+                    val index = " \nФАЙЛЫ ПОДКЛЮЧЁННОГО РЕПОЗИТОРИЯ (путь и размер):\n" +
                         paths.take(180).joinToString("\n") { "${it.path} (${it.size} bytes)" }
+                    val important = paths.filter { it.path.endsWith(".kt") || it.path.endsWith(".kts") || it.path.endsWith(".xml") }
+                        .filter { it.size in 1..18000 }.take(8)
+                    val sources = important.mapNotNull { file ->
+                        runCatching { github.readFile(store.githubToken, project.repo, file.path, project.branch) }.getOrNull()
+                    }.joinToString("\n\n") { "FILE: ${it.path}\n${it.content}" }
+                    index + "\n\nКЛЮЧЕВЫЕ ИСХОДНИКИ:\n" + sources
                 } else ""
                 val system = ApiMessage("system", workspace.projectSystemPrompt(project, role) + treeContext)
                 val answer = client.complete(store.endpoint, store.model, store.pemiusKey, listOf(system) + apiHistory.toList())
@@ -262,6 +268,25 @@ fun StudioApp() {
         if (showBuilds) BuildsDialog(
             runs = buildRuns, error = buildError, downloadedApk = downloadedApk,
             onDismiss = { showBuilds = false },
+            onRepair = { run ->
+                val p = selectedProject
+                if (p != null && !busy) scope.launch {
+                    busy = true
+                    try {
+                        val logs = github.failureLogs(store.githubToken, p.repo, run.id)
+                        val repairPrompt = "Исправь ошибки CI сборки Android. Ниже логи. Изучи причины, верни полные исправленные файлы в формате <MOI_PATCH>{\"summary\":\"...\",\"files\":[{\"path\":\"...\",\"content\":\"...\"}]}</MOI_PATCH>. Не выдумывай успешную проверку.\n\n$logs"
+                        val repair = client.complete(store.endpoint, store.model, store.pemiusKey, listOf(
+                            ApiMessage("system", workspace.projectSystemPrompt(p, AgentRole.BUILDER)),
+                            ApiMessage("user", repairPrompt)
+                        ))
+                        val patch = PatchParser.parse(repair) ?: throw IllegalStateException("ИИ не вернул исправление в машиночитаемом формате.")
+                        val commit = github.commitFiles(store.githubToken, p.repo, p.branch, patch.files, "Fix CI: ${patch.summary}")
+                        messages.add(ChatMessage("Подготовлено исправление по логам CI. Изменено файлов: ${patch.files.size}. Коммит: $commit. GitHub Actions запустит повторную проверку.", false))
+                    } catch (e: Exception) {
+                        messages.add(ChatMessage("Не удалось автоматически исправить сборку: ${e.message}", false))
+                    } finally { busy = false; showBuilds = false }
+                }
+            },
             onRefresh = {
                 val p = selectedProject
                 if (p != null && p.repo.isNotBlank()) scope.launch {
@@ -308,7 +333,7 @@ fun StudioApp() {
 
 @Composable fun BuildsDialog(
     runs: List<GitHubRun>, error: String, downloadedApk: String,
-    onDismiss: () -> Unit, onRefresh: () -> Unit, onDownload: (GitHubRun) -> Unit
+    onDismiss: () -> Unit, onRefresh: () -> Unit, onRepair: (GitHubRun) -> Unit, onDownload: (GitHubRun) -> Unit
 ) {
     AlertDialog(onDismissRequest = onDismiss, containerColor = Panel,
         title = { Text("Сборки Android", color = White) },
@@ -320,6 +345,9 @@ fun StudioApp() {
                 Column(Modifier.fillMaxWidth().background(Panel2, RoundedCornerShape(10.dp)).padding(10.dp)) {
                     Text("Сборка #${run.id}", color = White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     Text("${run.status} · ${run.conclusion.ifBlank { "выполняется" }}", color = Muted, fontSize = 10.sp)
+                    if (run.status == "completed" && run.conclusion == "failure") {
+                        TextButton(onClick = { onRepair(run) }) { Icon(Icons.Default.Build, null, tint = Color(0xFFFFB45C)); Spacer(Modifier.width(5.dp)); Text("Исправить по логам", color = Color(0xFFFFB45C)) }
+                    }
                     if (run.status == "completed" && run.conclusion == "success") {
                         TextButton(onClick = { onDownload(run) }) { Icon(Icons.Default.Download, null, tint = Accent); Spacer(Modifier.width(5.dp)); Text("Скачать APK", color = Accent) }
                     }
