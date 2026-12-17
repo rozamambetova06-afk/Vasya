@@ -48,6 +48,25 @@ class GitHubClient {
     private fun api(repo: String, suffix: String) = "https://api.github.com/repos/$repo/$suffix"
     private fun enc(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
+    suspend fun createPrivateRepository(token: String, name: String, description: String): GitHubRepo {
+        require(token.isNotBlank()) { "Добавь GitHub token в настройках." }
+        val safeName = name.trim().lowercase()
+            .replace(Regex("[^a-z0-9._-]+"), "-").trim('-', '.', '_')
+            .take(80).ifBlank { "moi-ai-project" }
+        val payload = JSONObject()
+            .put("name", safeName)
+            .put("description", description.take(350))
+            .put("private", true)
+            .put("auto_init", true)
+        val created = JSONObject(execute(request("https://api.github.com/user/repos", token)
+            .post(payload.toString().toRequestBody(jsonType)).build()))
+        return GitHubRepo(
+            created.getString("full_name"),
+            created.optString("default_branch", "main"),
+            created.optBoolean("private", true)
+        )
+    }
+
     suspend fun listRepositories(token: String): List<GitHubRepo> {
         require(token.isNotBlank()) { "Добавь GitHub token в настройках." }
         val body = execute(request("https://api.github.com/user/repos?sort=updated&per_page=100", token).build())
