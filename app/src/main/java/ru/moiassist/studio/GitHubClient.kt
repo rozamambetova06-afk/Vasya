@@ -122,6 +122,50 @@ class GitHubClient {
         return newBranch
     }
 
+    suspend fun ensureAndroidBuildWorkflow(token: String, repo: String, branch: String): Boolean {
+        val workflowPath = ".github/workflows/moi-ai-android-build.yml"
+        val files = listFiles(token, repo, branch)
+        if (files.any { it.path == workflowPath }) return false
+        val workflow = """
+            name: МОЙ ИИ — Android build
+            on:
+              push:
+                branches: ['**']
+              workflow_dispatch:
+            permissions:
+              contents: read
+              actions: read
+            jobs:
+              android:
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: actions/checkout@v4
+                  - uses: actions/setup-java@v4
+                    with:
+                      distribution: temurin
+                      java-version: '17'
+                  - uses: android-actions/setup-android@v3
+                    with:
+                      packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+                  - uses: gradle/actions/setup-gradle@v4
+                    with:
+                      gradle-version: '8.9'
+                  - name: Run unit tests
+                    run: gradle testDebugUnitTest
+                  - name: Run lint
+                    run: gradle lintDebug
+                  - name: Build APK
+                    run: gradle assembleDebug
+                  - uses: actions/upload-artifact@v4
+                    with:
+                      name: moi-ai-apk
+                      path: app/build/outputs/apk/debug/*.apk
+                      if-no-files-found: error
+        """.trimIndent()
+        commitFiles(token, repo, branch, mapOf(workflowPath to workflow), "Add МОЙ ИИ Android build and test workflow")
+        return true
+    }
+
     suspend fun listRuns(token: String, repo: String, branch: String): List<GitHubRun> {
         val json = JSONObject(execute(request(api(repo, "actions/runs?branch=${enc(branch)}&per_page=10"), token).build()))
         val array = json.optJSONArray("workflow_runs") ?: JSONArray()
