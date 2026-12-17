@@ -2,6 +2,7 @@ package ru.moiassist.studio
 
 import android.content.Context
 import android.util.Base64
+import android.os.Environment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -184,7 +185,7 @@ class GitHubClient {
                 val zip = File(context.cacheDir, "moi-ai-artifact-$artifactId.zip")
                 response.body?.byteStream()?.use { input -> zip.outputStream().use { input.copyTo(it) } }
                     ?: throw IllegalStateException("GitHub вернул пустой архив.")
-                val outDir = File(context.getExternalFilesDir(null), "builds").apply { mkdirs() }
+                val outDir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "moi-ai-builds").apply { mkdirs() }
                 var apk: File? = null
                 ZipInputStream(zip.inputStream()).use { zis ->
                     var entry = zis.nextEntry
