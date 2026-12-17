@@ -420,19 +420,26 @@ fun StudioApp() {
             onSelect = { repo ->
                 val project = selectedProject
                 if (project != null) scope.launch {
+                    githubError = "Подключаю ${repo.fullName}…"
                     try {
                         val safeName = project.name.lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-').take(24).ifBlank { "project" }
                         val branch = "moi-ai/$safeName-${project.id.take(8)}"
                         github.ensureBranch(store.githubToken, repo.fullName, repo.defaultBranch, branch)
-                        github.ensureAndroidBuildWorkflow(store.githubToken, repo.fullName, branch)
+
+                        // Persist the repository immediately after branch creation. If adding the
+                        // Actions workflow is forbidden, the next message must not reopen repo selection.
                         val updated = project.copy(repo = repo.fullName, branch = branch)
                         workspace.saveProject(updated)
                         loadProject(updated)
+
+                        github.ensureAndroidBuildWorkflow(store.githubToken, repo.fullName, branch)
+                        githubError = ""
+                        showRepositories = false
+                        connectionLabel = "GitHub подключён"
                     } catch (e: Exception) {
-                        githubError = e.message ?: "Не удалось создать рабочую ветку"
+                        githubError = "Репозиторий сохранён, если рабочая ветка уже создана. Ошибка: ${e.message ?: "не удалось подключить GitHub"}. Можно закрыть окно и отправить задачу ещё раз — повторный выбор репозитория не потребуется."
                     }
                 }
-                showRepositories = false
             }
         )
     }
