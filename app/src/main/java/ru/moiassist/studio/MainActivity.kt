@@ -2,6 +2,9 @@ package ru.moiassist.studio
 
 import android.Manifest
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.widget.Toast
 import android.os.Bundle
 import android.os.Build
 import android.net.Uri
@@ -310,6 +313,10 @@ fun StudioApp() {
                 }
                 items(messages) { msg -> MessageBubble(msg, onSpeak = {
                     if (!msg.fromUser) tts.speak(msg.text, TextToSpeech.QUEUE_FLUSH, null, "moi-ai-answer")
+                }, onCopy = {
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Текст сообщения", msg.text))
+                    Toast.makeText(context, "Текст скопирован", Toast.LENGTH_SHORT).show()
                 }) }
                 if (busy) item { Row(verticalAlignment = Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(16.dp), color = Accent, strokeWidth = 2.dp); Spacer(Modifier.width(8.dp)); Text("Модель обрабатывает задачу…", color = Muted, fontSize = 12.sp) } }
             }
@@ -501,12 +508,16 @@ fun StudioApp() {
     }
 }
 
-@Composable fun MessageBubble(msg: ChatMessage, onSpeak: () -> Unit) {
+@Composable fun MessageBubble(msg: ChatMessage, onSpeak: () -> Unit, onCopy: () -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (msg.fromUser) Arrangement.End else Arrangement.Start) {
         Column(Modifier.widthIn(max = 320.dp).background(if (msg.fromUser) Accent.copy(alpha = .20f) else Panel, RoundedCornerShape(16.dp)).padding(13.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(if (msg.fromUser) "ТЫ" else "МОЙ ИИ", color = if (msg.fromUser) Accent else Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = .8.sp)
-                if (!msg.fromUser) { Spacer(Modifier.weight(1f)); IconButton(onClick = onSpeak, modifier = Modifier.size(25.dp)) { Icon(Icons.Default.VolumeUp, "Озвучить", tint = Muted, modifier = Modifier.size(16.dp)) } }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = onCopy, modifier = Modifier.size(25.dp)) {
+                    Icon(Icons.Default.ContentCopy, "Копировать текст", tint = Muted, modifier = Modifier.size(15.dp))
+                }
+                if (!msg.fromUser) { IconButton(onClick = onSpeak, modifier = Modifier.size(25.dp)) { Icon(Icons.Default.VolumeUp, "Озвучить", tint = Muted, modifier = Modifier.size(16.dp)) } }
             }
             Spacer(Modifier.height(5.dp)); Text(msg.text, color = White, fontSize = 13.sp, lineHeight = 19.sp)
         }
