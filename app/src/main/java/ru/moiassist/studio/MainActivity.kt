@@ -121,41 +121,33 @@ fun StudioApp() {
         scope.launch {
             try {
                 val project = selectedProject
-                val treeContext = if (project != null && project.repo.isNotBlank()) {
-                    runCatching {
-                        val paths = github.listFiles(store.githubToken, project.repo, project.branch)
-                        val index = " \nФАЙЛЫ ПОДКЛЮЧЁННОГО РЕПОЗИТОРИЯ (путь и размер):\n" +
-                            paths.take(120).joinToString("\n") { "${it.path} (${it.size} bytes)" }
-                        val important = paths.filter { it.path.endsWith(".kt") || it.path.endsWith(".kts") || it.path.endsWith(".xml") }
-                            .filter { it.size in 1..18000 }.take(6)
-                        val sources = important.mapNotNull { file ->
-                            runCatching { github.readFile(store.githubToken, project.repo, file.path, project.branch) }.getOrNull()
-                        }.joinToString("\n\n") { "FILE: ${it.path}\n${it.content}" }.take(60000)
-                        index + "\n\nКЛЮЧЕВЫЕ ИСХОДНИКИ:\n" + sources
-                    }.getOrElse { "\nНе удалось прочитать дерево GitHub: ${it.message}" }
-                } else ""
-                val system = ApiMessage("system", workspace.projectSystemPrompt(project, role) + treeContext)
-                val answer = client.complete(store.endpoint, store.model, store.pemiusKey, listOf(system) + apiHistory.toList())
-                val patch = runCatching { PatchParser.parse(answer) }.getOrNull()
-                val updatedMemory = PatchParser.memory(answer)
-                if (updatedMemory != null && project != null) workspace.updateMemory(project, updatedMemory)
-                var visibleAnswer = PatchParser.visibleText(answer)
-                if (patch != null) {
-                    if (project == null || project.repo.isBlank()) {
-                        visibleAnswer += "\n\nИИ подготовил изменения, но для их записи сначала привяжи GitHub-репозиторий к проекту."
-                    } else {
-                        try {
-                            val commitUrl = github.commitFiles(store.githubToken, project.repo, project.branch, patch.files, patch.summary)
-                            visibleAnswer += "\n\nИзменения записаны в GitHub одним коммитом. Файлов: ${patch.files.size}.\n${commitUrl}\nСборка Android запускается автоматически после отправки коммита."
-                        } catch (writeError: Exception) {
-                            visibleAnswer += "\n\nИИ подготовил патч, но GitHub не принял запись: ${writeError.message}. Проверь права Contents: Read and write."
-                        }
+                val visibleAnswer: String
+                if (project != null && project.repo.isNotBlank()) {
+                    val engine = DevelopmentEngine(client, github, context)
+                    val result = engine.execute(
+                        project = project,
+                        store = store,
+                        systemPrompt = workspace.projectSystemPrompt(project, role),
+                        userRequest = text,
+                        onProgress = { stage -> connectionLabel = stage }
+                    )
+                    visibleAnswer = result.message
+                    if (!result.apkPath.isNullOrBlank()) {
+                        downloadedApk = result.apkPath
+                        showBuilds = true
                     }
+                } else {
+                    val system = ApiMessage("system", workspace.projectSystemPrompt(project, role))
+                    val answer = client.complete(store.endpoint, store.model, store.pemiusKey, listOf(system) + apiHistory.toList())
+                    val memory = PatchParser.memory(answer)
+                    if (memory != null && project != null) workspace.updateMemory(project, memory)
+                    visibleAnswer = PatchParser.visibleText(answer) +
+                        if (PatchParser.parse(answer) != null) "\\n\\nИИ подготовил код, но для его автоматической записи и сборки сначала привяжи GitHub-репозиторий к проекту." else ""
                 }
                 apiHistory.add(ApiMessage("assistant", visibleAnswer))
                 messages.add(ChatMessage(visibleAnswer, false))
                 project?.let { workspace.saveHistory(it.id, apiHistory.toList()) }
-                connectionLabel = "ответ получен"
+                connectionLabel = "задача завершена"
             } catch (e: Exception) {
                 val reason = e.message ?: "Неизвестная ошибка соединения"
                 messages.add(ChatMessage("Не удалось получить ответ от Pemius. $reason", false))
