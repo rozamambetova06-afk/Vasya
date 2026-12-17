@@ -504,7 +504,7 @@ fun StudioApp() {
             SettingsField("API-ключ", apiKey, { apiKey = it }, secret = true)
             Text("GITHUB", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             SettingsField("Personal access token", githubToken, { githubToken = it }, secret = true)
-            Text("Секреты хранятся в зашифрованном хранилище Android и не отправляются в историю чата. GitHub token: права Contents (Read and write) и Actions (Read). Не выдавай лишние разрешения.", color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
+            Text("Секреты хранятся в зашифрованном хранилище Android. Для автоматического создания приватных репозиториев и записи workflow нужен GitHub Personal Access Token (classic) с правами repo и workflow. Токен не отправляется в историю чата.", color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
         } },
         confirmButton = { TextButton(onClick = {
             store.endpoint = endpoint; store.model = model; store.pemiusKey = apiKey; store.githubToken = githubToken
