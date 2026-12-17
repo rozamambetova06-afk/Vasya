@@ -41,6 +41,6 @@ object PatchParser {
         val memoryStart = result.indexOf("<MOI_MEMORY>")
         val memoryEnd = result.indexOf("</MOI_MEMORY>", startIndex = if (memoryStart >= 0) memoryStart else 0)
         if (memoryStart >= 0 && memoryEnd > memoryStart) result = result.removeRange(memoryStart, memoryEnd + "</MOI_MEMORY>".length).trim()
-        return result
+        return result.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
     }
 }
