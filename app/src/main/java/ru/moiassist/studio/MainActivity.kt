@@ -120,14 +120,32 @@ fun StudioApp() {
         busy = true
         scope.launch {
             try {
-                val project = selectedProject
+                val project = selectedProject ?: workspace.createProject(
+                    text.take(42).replace(Regex("[^\\p{L}\\p{N} -]"), "").trim().ifBlank { "Новый проект" }, text
+                ).also {
+                    selectedProject = it
+                    prefs.edit().putString("active_project", it.id).apply()
+                }
+                if (project.repo.isBlank() && store.githubToken.isNotBlank()) {
+                    connectionLabel = "создаю проект GitHub…"
+                    val slug = project.name.lowercase()
+                        .replace(Regex("[^a-z0-9._-]+"), "-").trim('-', '.', '_')
+                        .take(60).ifBlank { "moi-ai-project" }
+                    val createdRepo = github.createPrivateRepository(store.githubToken, slug, project.description)
+                    val workBranch = "moi-ai/" + project.id.take(8)
+                    github.ensureBranch(store.githubToken, createdRepo.fullName, createdRepo.defaultBranch, workBranch)
+                    val linked = project.copy(repo = createdRepo.fullName, branch = workBranch)
+                    workspace.saveProject(linked)
+                    selectedProject = linked
+                }
+                val activeProject = selectedProject ?: project
                 val visibleAnswer: String
-                if (project != null && project.repo.isNotBlank()) {
+                if (activeProject.repo.isNotBlank()) {
                     val engine = DevelopmentEngine(client, github, context)
                     val result = engine.execute(
-                        project = project,
+                        project = activeProject,
                         store = store,
-                        systemPrompt = workspace.projectSystemPrompt(project, role),
+                        systemPrompt = workspace.projectSystemPrompt(activeProject, role),
                         userRequest = text,
                         onProgress = { stage -> connectionLabel = stage }
                     )
@@ -137,16 +155,17 @@ fun StudioApp() {
                         showBuilds = true
                     }
                 } else {
-                    val system = ApiMessage("system", workspace.projectSystemPrompt(project, role))
+                    require(store.githubToken.isNotBlank()) { "Для автоматического создания проекта добавь GitHub token в настройках. ZIP и ручное создание репозитория не нужны." }
+                    val system = ApiMessage("system", workspace.projectSystemPrompt(activeProject, role))
                     val answer = client.complete(store.endpoint, store.model, store.pemiusKey, listOf(system) + apiHistory.toList())
                     val memory = PatchParser.memory(answer)
-                    if (memory != null && project != null) workspace.updateMemory(project, memory)
+                    if (memory != null) workspace.updateMemory(activeProject, memory)
                     visibleAnswer = PatchParser.visibleText(answer) +
                         if (PatchParser.parse(answer) != null) "\\n\\nИИ подготовил код, но для его автоматической записи и сборки сначала привяжи GitHub-репозиторий к проекту." else ""
                 }
                 apiHistory.add(ApiMessage("assistant", visibleAnswer))
                 messages.add(ChatMessage(visibleAnswer, false))
-                project?.let { workspace.saveHistory(it.id, apiHistory.toList()) }
+                workspace.saveHistory(activeProject.id, apiHistory.toList())
                 connectionLabel = "задача завершена"
             } catch (e: Exception) {
                 val reason = e.message ?: "Неизвестная ошибка соединения"
