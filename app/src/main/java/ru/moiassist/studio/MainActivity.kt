@@ -85,7 +85,10 @@ fun StudioApp() {
     var projectName by remember { mutableStateOf("") }
     var projectDescription by remember { mutableStateOf("") }
     var voiceError by remember { mutableStateOf("") }
-    val tts = remember { TextToSpeech(context) { } }
+    val tts = remember { TextToSpeech(context) { status ->
+        if (status == TextToSpeech.SUCCESS) ttsLanguageReady(context)
+    } }
+    LaunchedEffect(tts) { tts.language = Locale("ru", "RU") }
     DisposableEffect(tts) { onDispose { tts.shutdown() } }
 
     fun loadProject(project: StudioProject?) {
@@ -338,6 +341,7 @@ fun StudioApp() {
                         val safeName = project.name.lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-').take(24).ifBlank { "project" }
                         val branch = "moi-ai/$safeName-${project.id.take(8)}"
                         github.ensureBranch(store.githubToken, repo.fullName, repo.defaultBranch, branch)
+                        github.ensureAndroidBuildWorkflow(store.githubToken, repo.fullName, branch)
                         val updated = project.copy(repo = repo.fullName, branch = branch)
                         workspace.saveProject(updated)
                         loadProject(updated)
