@@ -169,8 +169,17 @@ fun StudioApp() {
                 connectionLabel = "задача завершена"
             } catch (e: Exception) {
                 val reason = e.message ?: "Неизвестная ошибка соединения"
-                messages.add(ChatMessage("Не удалось получить ответ от Pemius. $reason", false))
-                connectionLabel = "ошибка"
+                val isGitHub = reason.contains("GitHub HTTP", ignoreCase = true)
+                val userMessage = when {
+                    reason.contains("GitHub HTTP 403", ignoreCase = true) ->
+                        "GitHub отказал в доступе (HTTP 403). Для автоматического создания приватного репозитория нужен Personal access token (classic) с разрешениями repo и workflow. Проверь, что токен именно classic и что при создании отмечены эти разрешения. Обнови токен в настройках МОЙ ИИ. Текущий проект сохранён на телефоне.\n\nТехническая причина: $reason"
+                    reason.contains("GitHub HTTP 401", ignoreCase = true) ->
+                        "GitHub не принял токен (HTTP 401). Проверь его и сохрани заново в настройках. Текущий проект сохранён на телефоне."
+                    isGitHub -> "Ошибка GitHub. Проект сохранён на телефоне. $reason"
+                    else -> "Не удалось выполнить запрос к Pemius или обработать ответ. $reason"
+                }
+                messages.add(ChatMessage(userMessage, false))
+                connectionLabel = if (isGitHub) "ошибка GitHub" else "ошибка Pemius"
             } finally { busy = false }
         }
     }
