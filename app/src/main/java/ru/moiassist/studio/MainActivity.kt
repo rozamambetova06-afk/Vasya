@@ -143,10 +143,11 @@ fun StudioApp() {
                         .take(60).ifBlank { "moi-ai-project" }
                     val createdRepo = github.createPrivateRepository(store.githubToken, slug, project.description)
                     val workBranch = "moi-ai/" + project.id.take(8)
-                    github.ensureBranch(store.githubToken, createdRepo.fullName, createdRepo.defaultBranch, workBranch)
+                    // Persist the repo and intended branch before any permission-sensitive API call.
                     val linked = project.copy(repo = createdRepo.fullName, branch = workBranch)
                     workspace.saveProject(linked)
                     selectedProject = linked
+                    github.ensureBranch(store.githubToken, createdRepo.fullName, createdRepo.defaultBranch, workBranch)
                 }
                 val activeProject = selectedProject ?: project
                 val visibleAnswer: String
@@ -420,24 +421,28 @@ fun StudioApp() {
             onSelect = { repo ->
                 val project = selectedProject
                 if (project != null) scope.launch {
-                    githubError = "Подключаю ${repo.fullName}…"
+                    val safeName = project.name.lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-').take(24).ifBlank { "project" }
+                    val branch = "moi-ai/$safeName-${project.id.take(8)}"
+                    // Save selection first, so a 403 cannot send the user back to this chooser.
+                    val updated = project.copy(repo = repo.fullName, branch = branch)
+                    workspace.saveProject(updated)
+                    loadProject(updated)
+                    githubError = "Репозиторий выбран. Создаю отдельную ветку…"
                     try {
-                        val safeName = project.name.lowercase().replace(Regex("[^a-z0-9-]+"), "-").trim('-').take(24).ifBlank { "project" }
-                        val branch = "moi-ai/$safeName-${project.id.take(8)}"
                         github.ensureBranch(store.githubToken, repo.fullName, repo.defaultBranch, branch)
-
-                        // Persist the repository immediately after branch creation. If adding the
-                        // Actions workflow is forbidden, the next message must not reopen repo selection.
-                        val updated = project.copy(repo = repo.fullName, branch = branch)
-                        workspace.saveProject(updated)
-                        loadProject(updated)
-
                         github.ensureAndroidBuildWorkflow(store.githubToken, repo.fullName, branch)
                         githubError = ""
                         showRepositories = false
                         connectionLabel = "GitHub подключён"
                     } catch (e: Exception) {
-                        githubError = "Репозиторий сохранён, если рабочая ветка уже создана. Ошибка: ${e.message ?: "не удалось подключить GitHub"}. Можно закрыть окно и отправить задачу ещё раз — повторный выбор репозитория не потребуется."
+                        val reason = e.message ?: "не удалось настроить GitHub"
+                        showRepositories = false
+                        githubError = ""
+                        connectionLabel = "нужны права GitHub"
+                        messages.add(ChatMessage(
+                            "Репозиторий ${repo.fullName} сохранён в проекте. GitHub пока не разрешил создать отдельную рабочую ветку (HTTP 403). Я не буду записывать изменения в main. Обнови права токена: для Classic — repo и workflow; для Fine-grained — Contents: Read and write и Workflows: Read and write. После этого просто отправь задачу ещё раз. Ошибка: $reason",
+                            false
+                        ))
                     }
                 }
             }
