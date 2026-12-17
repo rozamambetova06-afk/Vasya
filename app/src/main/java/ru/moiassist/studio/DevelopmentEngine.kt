@@ -26,7 +26,13 @@ class DevelopmentEngine(
         require(project.repo.isNotBlank()) { "Для автономной разработки привяжи GitHub-репозиторий." }
         require(store.githubToken.isNotBlank()) { "Добавь GitHub token с правами Contents: Read and write и Actions: Read." }
 
-        onProgress("Проверяю рабочую ветку и настраиваю конвейер сборки…")
+        onProgress("Проверяю и при необходимости создаю отдельную рабочую ветку…")
+        val baseBranch = project.branch.substringBeforeLast("/", "main").let { candidate ->
+            if (candidate == project.branch) "main" else candidate
+        }
+        // Branch creation is retried here after the repo has already been persisted locally.
+        github.ensureBranch(store.githubToken, project.repo, baseBranch, project.branch)
+        onProgress("Проверяю конвейер сборки…")
         github.ensureAndroidBuildWorkflow(store.githubToken, project.repo, project.branch)
 
         onProgress("Передаю задачу Pemius вместе с архитектурой проекта…")
