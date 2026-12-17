@@ -14,7 +14,7 @@ class PatchParserTest {
         assertEquals("Add screen", patch.summary)
         assertEquals(2, patch.files.size)
         assertEquals("package test\nclass Main", patch.files["app/src/Main.kt"])
-        assertEquals("План готов.\n\nИзменения подготовлены.", PatchParser.visibleText(response))
+        assertEquals("План готов.\nИзменения подготовлены.", PatchParser.visibleText(response))
     }
 
     @Test fun ignoresResponseWithoutPatch() {
