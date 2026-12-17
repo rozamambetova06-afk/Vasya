@@ -130,6 +130,42 @@ class GitHubClient {
         }
     }
 
+    suspend fun failureLogs(token: String, repo: String, runId: Long): String = withContext(Dispatchers.IO) {
+        val jobsJson = JSONObject(execute(request(api(repo, "actions/runs/$runId/jobs?per_page=30"), token).build()))
+        val jobs = jobsJson.optJSONArray("jobs") ?: JSONArray()
+        val out = StringBuilder()
+        for (i in 0 until jobs.length()) {
+            val job = jobs.getJSONObject(i)
+            if (job.optString("conclusion") !in listOf("failure", "timed_out", "cancelled")) continue
+            val jobId = job.optLong("id")
+            val logRequest = request(api(repo, "actions/jobs/$jobId/logs"), token).build()
+            http.newCall(logRequest).execute().use { response ->
+                if (!response.isSuccessful) {
+                    out.append("\nJOB $jobId log download HTTP ${response.code}\n")
+                } else {
+                    val bytes = response.body?.bytes() ?: byteArrayOf()
+                    val text = runCatching {
+                        ZipInputStream(bytes.inputStream()).use { zip ->
+                            val buffer = StringBuilder()
+                            var entry = zip.nextEntry
+                            while (entry != null) {
+                                if (!entry.isDirectory) {
+                                    val content = zip.readBytes().toString(Charsets.UTF_8)
+                                    buffer.append(content.takeLast(25000)).append("\n")
+                                }
+                                zip.closeEntry()
+                                entry = zip.nextEntry
+                            }
+                            buffer.toString()
+                        }
+                    }.getOrElse { bytes.toString(Charsets.UTF_8) }
+                    out.append("\nFAILED JOB: ${job.optString("name")}\n").append(text)
+                }
+            }
+        }
+        out.toString().takeLast(60000).ifBlank { "GitHub Actions не вернул журналы ошибок для этой сборки." }
+    }
+
     suspend fun listArtifacts(token: String, repo: String, runId: Long): List<GitHubArtifact> {
         val json = JSONObject(execute(request(api(repo, "actions/runs/$runId/artifacts"), token).build()))
         val array = json.optJSONArray("artifacts") ?: JSONArray()
