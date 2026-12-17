@@ -66,6 +66,10 @@ fun StudioApp() {
     var showProjects by remember { mutableStateOf(false) }
     var showCreateProject by remember { mutableStateOf(false) }
     var showRepositories by remember { mutableStateOf(false) }
+    var showBuilds by remember { mutableStateOf(false) }
+    var buildRuns by remember { mutableStateOf<List<GitHubRun>>(emptyList()) }
+    var buildError by remember { mutableStateOf("") }
+    var downloadedApk by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var repositories by remember { mutableStateOf<List<GitHubRepo>>(emptyList()) }
     var githubError by remember { mutableStateOf("") }
@@ -164,6 +168,15 @@ fun StudioApp() {
                     Text(selectedProject?.name ?: "APP STUDIO · новый проект", color = Muted, fontSize = 11.sp, maxLines = 1)
                 }
                 IconButton(onClick = { showProjects = true }) { Icon(Icons.Default.FolderOpen, "Проекты", tint = White) }
+                IconButton(onClick = {
+                    showBuilds = true; buildError = ""; downloadedApk = ""
+                    val p = selectedProject
+                    if (p == null || p.repo.isBlank()) buildError = "Сначала привяжи GitHub-репозиторий к проекту."
+                    else scope.launch {
+                        try { buildRuns = github.listRuns(store.githubToken, p.repo, p.branch) }
+                        catch (e: Exception) { buildError = e.message ?: "Не удалось получить сборки" }
+                    }
+                }) { Icon(Icons.Default.CloudDownload, "Сборки и APK", tint = White) }
                 IconButton(onClick = { showRepositories = true; githubError = ""; scope.launch {
                     try { repositories = github.listRepositories(store.githubToken) }
                     catch (e: Exception) { githubError = e.message ?: "Ошибка GitHub" }
@@ -246,6 +259,31 @@ fun StudioApp() {
                 }
             }
         )
+        if (showBuilds) BuildsDialog(
+            runs = buildRuns, error = buildError, downloadedApk = downloadedApk,
+            onDismiss = { showBuilds = false },
+            onRefresh = {
+                val p = selectedProject
+                if (p != null && p.repo.isNotBlank()) scope.launch {
+                    try { buildRuns = github.listRuns(store.githubToken, p.repo, p.branch); buildError = "" }
+                    catch (e: Exception) { buildError = e.message ?: "Ошибка проверки сборок" }
+                }
+            },
+            onDownload = { run ->
+                val p = selectedProject
+                if (p != null) scope.launch {
+                    try {
+                        buildError = "Скачиваю APK…"
+                        val artifacts = github.listArtifacts(store.githubToken, p.repo, run.id)
+                        val artifact = artifacts.firstOrNull { !it.expired && it.name.contains("apk", true) }
+                            ?: throw IllegalStateException("В этой сборке нет доступного APK-артефакта.")
+                        val file = github.downloadApkArtifact(context, store.githubToken, p.repo, artifact.id)
+                        downloadedApk = file.absolutePath
+                        buildError = ""
+                    } catch (e: Exception) { buildError = e.message ?: "Не удалось скачать APK" }
+                }
+            }
+        )
         if (showRepositories) RepositoriesDialog(
             repositories = repositories, error = githubError, onDismiss = { showRepositories = false },
             onSelect = { repo ->
@@ -266,6 +304,31 @@ fun StudioApp() {
             }
         )
     }
+}
+
+@Composable fun BuildsDialog(
+    runs: List<GitHubRun>, error: String, downloadedApk: String,
+    onDismiss: () -> Unit, onRefresh: () -> Unit, onDownload: (GitHubRun) -> Unit
+) {
+    AlertDialog(onDismissRequest = onDismiss, containerColor = Panel,
+        title = { Text("Сборки Android", color = White) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            if (error.isNotBlank()) Text(error, color = if (error.startsWith("Скачиваю")) Accent else Color(0xFFFFB45C), fontSize = 11.sp)
+            if (downloadedApk.isNotBlank()) Text("APK сохранён внутри приложения:\n$downloadedApk", color = Color(0xFF54D69A), fontSize = 11.sp)
+            if (runs.isEmpty()) Text("Сборки не найдены. После коммита GitHub Actions должен запустить проверку.", color = Muted, fontSize = 12.sp)
+            runs.take(8).forEach { run ->
+                Column(Modifier.fillMaxWidth().background(Panel2, RoundedCornerShape(10.dp)).padding(10.dp)) {
+                    Text("Сборка #${run.id}", color = White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Text("${run.status} · ${run.conclusion.ifBlank { "выполняется" }}", color = Muted, fontSize = 10.sp)
+                    if (run.status == "completed" && run.conclusion == "success") {
+                        TextButton(onClick = { onDownload(run) }) { Icon(Icons.Default.Download, null, tint = Accent); Spacer(Modifier.width(5.dp)); Text("Скачать APK", color = Accent) }
+                    }
+                }
+            }
+        } },
+        confirmButton = { TextButton(onClick = onRefresh) { Text("Обновить", color = Accent) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Закрыть", color = Muted) } }
+    )
 }
 
 @Composable fun StatusChip(name: String, state: String) {
