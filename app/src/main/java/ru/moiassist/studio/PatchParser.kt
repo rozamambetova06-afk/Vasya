@@ -27,9 +27,20 @@ object PatchParser {
         return GeneratedPatch(summary, files)
     }
 
+    fun memory(text: String): String? {
+        val start = text.indexOf("<MOI_MEMORY>")
+        val end = text.indexOf("</MOI_MEMORY>", startIndex = if (start >= 0) start else 0)
+        if (start < 0 || end < 0) return null
+        return text.substring(start + "<MOI_MEMORY>".length, end).trim().takeIf { it.isNotBlank() }
+    }
+
     fun visibleText(text: String): String {
         val start = text.indexOf("<MOI_PATCH>")
         val end = text.indexOf("</MOI_PATCH>", startIndex = if (start >= 0) start else 0)
-        return if (start >= 0 && end > start) text.removeRange(start, end + "</MOI_PATCH>".length).trim() else text
+        var result = if (start >= 0 && end > start) text.removeRange(start, end + "</MOI_PATCH>".length).trim() else text
+        val memoryStart = result.indexOf("<MOI_MEMORY>")
+        val memoryEnd = result.indexOf("</MOI_MEMORY>", startIndex = if (memoryStart >= 0) memoryStart else 0)
+        if (memoryStart >= 0 && memoryEnd > memoryStart) result = result.removeRange(memoryStart, memoryEnd + "</MOI_MEMORY>".length).trim()
+        return result
     }
 }
