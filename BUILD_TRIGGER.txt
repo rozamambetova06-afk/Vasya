@@ -1,1 +1,3 @@
-Trigger Android CI after correcting SDK package list.
+Voice-first Android build with emulator smoke test
+Commit: 7364271d20df57ca193230ecd273953eff2a8824
+Trigger: 2026-12-17T15:22Z
