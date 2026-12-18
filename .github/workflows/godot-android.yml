@@ -87,11 +87,18 @@ jobs:
           permissions/access_network_state=false
           architectures/arm64-v8a=true
           architectures/armeabi-v7a=true
+          keystore/debug="/home/runner/.config/godot/android_debug.keystore"
+          keystore/debug_user="androiddebugkey"
+          keystore/debug_password="android"
           EOF
       - name: Import project
         run: godot --headless --editor --path game --quit
       - name: Export APK
-        run: godot --headless --path game --export-debug "Android" Grove-Street.apk
+        run: |
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PATH="$HOME/.config/godot/android_debug.keystore"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_USER="androiddebugkey"
+          export GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD="android"
+          godot --headless --verbose --path game --export-debug "Android" Grove-Street.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
