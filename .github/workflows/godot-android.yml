@@ -1,0 +1,87 @@
+name: Build Grove Street Android APK
+
+on:
+  push:
+    branches: [godot-grove-final]
+    paths:
+      - 'game/**'
+      - '.github/workflows/godot-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android packages
+        run: sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "cmdline-tools;latest"
+      - name: Download Godot 4.3
+        run: |
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
+          unzip -q Godot_v4.3-stable_linux.x86_64.zip -d godot-bin
+          chmod +x godot-bin/Godot_v4.3-stable_linux.x86_64
+          echo "$PWD/godot-bin" >> "$GITHUB_PATH"
+      - name: Install export templates
+        run: |
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.3.stable"
+          wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_export_templates.tpz
+          unzip -q Godot_v4.3-stable_export_templates.tpz -d /tmp/godot-templates
+          cp -a /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/4.3.stable/"
+      - name: Configure Android export
+        run: |
+          mkdir -p "$HOME/.config/godot"
+          keytool -genkeypair -v -keystore "$HOME/.config/godot/android_debug.keystore" -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
+          cat > game/export_presets.cfg <<'EOF'
+          [preset.0]
+          name="Android"
+          platform="Android"
+          runnable=true
+          advanced_options=false
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="../Grove-Street.apk"
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+          [preset.0.options]
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          package/unique_name="org.grovestreet.mobile"
+          package/name="Grove Street Mobile"
+          package/signed=true
+          version/code=1
+          version/name="1.0"
+          screen/immersive_mode=true
+          screen/orientation=1
+          permissions/internet=false
+          permissions/access_network_state=false
+          architectures/arm64-v8a=true
+          architectures/armeabi-v7a=true
+          EOF
+      - name: Import project
+        run: godot --headless --editor --path game --quit
+      - name: Export APK
+        run: godot --headless --path game --export-debug "Android" Grove-Street.apk
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Grove-Street-Android-APK
+          path: Grove-Street.apk
+          if-no-files-found: error
+          retention-days: 30
