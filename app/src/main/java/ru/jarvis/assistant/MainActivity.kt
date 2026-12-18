@@ -119,9 +119,9 @@ class GroveRenderer : GLSurfaceView.Renderer {
         // Grass base and neighborhood
         cube(0f,-0.35f,0f,90f,0.5f,90f,0.20f,0.34f,0.17f)
         // Cul-de-sac asphalt ring, sidewalk outer/inner bands
-        ring(0f,0f,7.2f,11.0f,0.16f,0.19f,0.20f)
-        ring(0f,0f,11.0f,12.0f,0.52f,0.50f,0.44f)
-        ring(0f,0f,6.6f,7.2f,0.48f,0.46f,0.40f)
+        ring(0f,0f,7.2f,11.0f,0.16f,0.19f,0.20f,0.22f)
+        ring(0f,0f,11.0f,12.0f,0.52f,0.50f,0.44f,0.38f)
+        ring(0f,0f,6.6f,7.2f,0.48f,0.46f,0.40f,0.32f)
         cube(0f,-0.02f,0f,12.8f,0.12f,12.8f,0.24f,0.39f,0.19f)
         // Straight street leading into the circle
         cube(0f,-0.02f,16f,8.0f,0.12f,15f,0.18f,0.19f,0.20f)
