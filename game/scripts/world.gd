@@ -188,6 +188,11 @@ func _build_lighting():
 func _build_hud():
     var layer=CanvasLayer.new()
     add_child(layer)
+    var controls=Control.new()
+    controls.set_script(preload("res://scripts/joystick_visual.gd"))
+    controls.set_anchors_preset(Control.PRESET_FULL_RECT)
+    controls.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    layer.add_child(controls)
     var panel=ColorRect.new()
     panel.color=Color(0.025,0.035,0.04,0.62)
     panel.position=Vector2(20,18)
