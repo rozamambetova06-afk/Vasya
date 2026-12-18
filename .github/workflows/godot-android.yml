@@ -86,7 +86,7 @@ jobs:
           permissions/internet=false
           permissions/access_network_state=false
           architectures/arm64-v8a=true
-          architectures/armeabi-v7a=true
+          architectures/armeabi-v7a=false
           keystore/debug="/home/runner/.config/godot/android_debug.keystore"
           keystore/debug_user="androiddebugkey"
           keystore/debug_password="android"
