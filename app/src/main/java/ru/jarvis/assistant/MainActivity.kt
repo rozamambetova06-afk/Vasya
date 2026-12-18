@@ -10,9 +10,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -41,7 +38,7 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF0A1C33), Navy)))) {
                     Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(42.dp).background(Brush.linearGradient(listOf(Cyan, Color(0xFF315BFF))), CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.AutoAwesome, null, tint = Navy)
+                            Text("✦", color = Navy, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
@@ -92,7 +89,7 @@ class MainActivity : ComponentActivity() {
                                         store.edit().putString("messages", messages.joinToString("\\n")).putString("tasks", tasks.joinToString("\\n")).apply()
                                         input = ""
                                     }
-                                }) { Icon(Icons.Default.Send, "Отправить", tint = Cyan) }
+                                }) { Text("➤", color = Cyan, fontSize = 22.sp) }
                             }
                         }
                         "Память" -> InfoScreen("Память", listOf("История сообщений хранится локально", "Подключение ИИ будет настраиваться отдельно"))
