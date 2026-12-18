@@ -15,6 +15,9 @@ var left_arm:Node3D
 var right_arm:Node3D
 
 func _ready():
+    var save=ConfigFile.new()
+    if save.load("user://progress.cfg")==OK:
+        position=save.get_value("game","player_position",Vector3(0,0.1,2))
     var collider=CollisionShape3D.new()
     var capsule=CapsuleShape3D.new()
     capsule.radius=0.34
@@ -148,3 +151,8 @@ func _input(event):
         elif event.position.x<get_viewport().size.x*0.48:
             stick_vector=(event.position-Vector2(110,390))/75.0
             stick_vector=stick_vector.limit_length(1.0)
+
+func _exit_tree():
+    var save=ConfigFile.new()
+    save.set_value("game","player_position",global_position)
+    save.save("user://progress.cfg")
