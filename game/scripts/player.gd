@@ -66,7 +66,7 @@ func _limb(pos,size,color,foot=false):
     body_root.add_child(pivot)
     _box(pivot,Vector3(0,-size.y*0.48,0),size,color)
     if foot:
-        _box(pivot,Vector3(0,-size.y-0.04,0.08),Vector3(size.x*1.35,0.15,size.z*1.65),Color("#17191c"))
+        _box(pivot,Vector3(0,-size.y+0.06,0.08),Vector3(size.x*1.35,0.15,size.z*1.65),Color("#17191c"))
     return pivot
 
 func _make_character():
