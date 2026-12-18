@@ -1,2 +1,3 @@
 Grove Street Mobile - Android build target. Generated project source; APK produced by GitHub Actions workflow.
 Build settings corrected.
+Verbose export and keystore diagnostics enabled.
