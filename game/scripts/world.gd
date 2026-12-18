@@ -72,6 +72,7 @@ func cylinder(parent,pos,r,h,material):
 
 func _build_world():
     box(self,Vector3(0,-0.28,0),Vector3(100,0.5,100),"grass")
+    _add_bounds()
     box(self,Vector3(0,-0.08,0),Vector3(15,0.18,100),"asphalt")
     box(self,Vector3(0,0.015,0),Vector3(15,0.035,100),"asphalt")
     for side in [-1,1]:
@@ -154,6 +155,26 @@ func _street_details():
     for z in range(-40,44,8):
         box(self,Vector3(-5.7,0.14,z),Vector3(1.0,0.22,0.7),"concrete")
         box(self,Vector3(5.7,0.14,z+3),Vector3(1.0,0.22,0.7),"concrete")
+
+func _add_bounds():
+    for z in [-50,50]:
+        var wall=StaticBody3D.new()
+        wall.position=Vector3(0,3.5,z)
+        var shape=CollisionShape3D.new()
+        var b=BoxShape3D.new()
+        b.size=Vector3(100,7,1)
+        shape.shape=b
+        wall.add_child(shape)
+        add_child(wall)
+    for x in [-50,50]:
+        var wall=StaticBody3D.new()
+        wall.position=Vector3(x,3.5,0)
+        var shape=CollisionShape3D.new()
+        var b=BoxShape3D.new()
+        b.size=Vector3(1,7,100)
+        shape.shape=b
+        wall.add_child(shape)
+        add_child(wall)
 
 func _build_player():
     var p=CharacterBody3D.new()
