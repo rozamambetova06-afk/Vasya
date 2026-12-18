@@ -3,15 +3,16 @@ extends CharacterBody3D
 const SPEED=5.2
 const TURN_SPEED=8.0
 var gravity=18.0
-var camera_yaw=0.0
-var camera_pitch=-0.18
 var touch_look=-1
 var last_touch=Vector2.ZERO
 var walk_time=0.0
 var body_root:Node3D
 var camera:Camera3D
-var stick_origin=Vector2(110,390)
 var stick_vector=Vector2.ZERO
+var left_leg:Node3D
+var right_leg:Node3D
+var left_arm:Node3D
+var right_arm:Node3D
 
 func _ready():
     var collider=CollisionShape3D.new()
@@ -32,33 +33,60 @@ func _ready():
     camera.look_at(Vector3(0,0.5,0))
     camera.current=true
 
-func _make_character():
-    body_root=Node3D.new()
-    add_child(body_root)
-    _part(Vector3(0,1.0,0),Vector3(0.55,0.85,0.34),Color("#d8d1c0"))
-    _part(Vector3(0,1.72,0),Vector3(0.38,0.42,0.36),Color("#a96e4c"),true)
-    _part(Vector3(-0.17,0.43,0),Vector3(0.2,0.72,0.24),Color("#34404b"))
-    _part(Vector3(0.17,0.43,0),Vector3(0.2,0.72,0.24),Color("#34404b"))
-    _part(Vector3(-0.36,1.0,0),Vector3(0.18,0.72,0.2),Color("#d8d1c0"))
-    _part(Vector3(0.36,1.0,0),Vector3(0.18,0.72,0.2),Color("#d8d1c0"))
-    _part(Vector3(0,1.98,0),Vector3(0.43,0.12,0.42),Color("#202326"))
-    _part(Vector3(0,0.06,0.08),Vector3(0.28,0.12,0.4),Color("#17191c"))
+func _material(color):
+    var m=StandardMaterial3D.new()
+    m.albedo_color=color
+    m.roughness=0.82
+    return m
 
-func _part(pos,size,color,round=false):
-    var mesh=CapsuleMesh.new() if round else BoxMesh.new()
-    if round:
-        mesh.radius=0.19
-        mesh.height=0.42
-    else:
-        mesh.size=size
+func _box(parent,pos,size,color):
+    var mesh=BoxMesh.new()
+    mesh.size=size
     var mi=MeshInstance3D.new()
     mi.mesh=mesh
     mi.position=pos
-    var m=StandardMaterial3D.new()
-    m.albedo_color=color
-    m.roughness=0.88
-    mi.material_override=m
-    body_root.add_child(mi)
+    mi.material_override=_material(color)
+    parent.add_child(mi)
+    return mi
+
+func _capsule(parent,pos,radius,height,color):
+    var mesh=CapsuleMesh.new()
+    mesh.radius=radius
+    mesh.height=height
+    var mi=MeshInstance3D.new()
+    mi.mesh=mesh
+    mi.position=pos
+    mi.material_override=_material(color)
+    parent.add_child(mi)
+    return mi
+
+func _limb(pos,size,color,foot=false):
+    var pivot=Node3D.new()
+    pivot.position=pos
+    body_root.add_child(pivot)
+    _box(pivot,Vector3(0,-size.y*0.48,0),size,color)
+    if foot:
+        _box(pivot,Vector3(0,-size.y-0.04,0.08),Vector3(size.x*1.35,0.15,size.z*1.65),Color("#17191c"))
+    return pivot
+
+func _make_character():
+    body_root=Node3D.new()
+    add_child(body_root)
+    _box(body_root,Vector3(0,1.13,0),Vector3(0.58,0.82,0.34),Color("#d8d1c0"))
+    _box(body_root,Vector3(0,1.55,0),Vector3(0.46,0.16,0.38),Color("#c4bcae"))
+    _capsule(body_root,Vector3(0,1.78,0),0.19,0.42,Color("#a96e4c"))
+    _box(body_root,Vector3(0,2.0,0),Vector3(0.43,0.12,0.43),Color("#202326"))
+    # Face details and a small brim make the silhouette readable from the camera.
+    _box(body_root,Vector3(-0.075,1.81,0.174),Vector3(0.045,0.045,0.025),Color("#17191c"))
+    _box(body_root,Vector3(0.075,1.81,0.174),Vector3(0.045,0.045,0.025),Color("#17191c"))
+    _box(body_root,Vector3(0,1.72,0.19),Vector3(0.07,0.025,0.025),Color("#6b392c"))
+    _box(body_root,Vector3(0,2.04,0.04),Vector3(0.54,0.07,0.5),Color("#17191c"))
+    left_leg=_limb(Vector3(-0.17,0.78,0),Vector3(0.22,0.78,0.24),Color("#34404b"),true)
+    right_leg=_limb(Vector3(0.17,0.78,0),Vector3(0.22,0.78,0.24),Color("#34404b"),true)
+    left_arm=_limb(Vector3(-0.37,1.42,0),Vector3(0.19,0.7,0.2),Color("#d8d1c0"))
+    right_arm=_limb(Vector3(0.37,1.42,0),Vector3(0.19,0.7,0.2),Color("#d8d1c0"))
+    _capsule(left_arm,Vector3(0,-0.72,0),0.085,0.2,Color("#a96e4c"))
+    _capsule(right_arm,Vector3(0,-0.72,0),0.085,0.2,Color("#a96e4c"))
 
 func _physics_process(delta):
     var input=Vector2(
@@ -68,7 +96,7 @@ func _physics_process(delta):
     if stick_vector.length()>0.12:
         input=stick_vector
     input=input.limit_length(1.0)
-    var cam_basis= camera.global_transform.basis
+    var cam_basis=camera.global_transform.basis
     var forward=-cam_basis.z
     forward.y=0
     forward=forward.normalized()
@@ -82,11 +110,19 @@ func _physics_process(delta):
         var target=atan2(direction.x,direction.z)
         body_root.rotation.y=lerp_angle(body_root.rotation.y,target,delta*TURN_SPEED)
         walk_time+=delta*10.0
-        body_root.position.y=abs(sin(walk_time))*0.055
+        body_root.position.y=abs(sin(walk_time))*0.035
+        left_leg.rotation.x=sin(walk_time)*0.48
+        right_leg.rotation.x=-sin(walk_time)*0.48
+        left_arm.rotation.x=-sin(walk_time)*0.32
+        right_arm.rotation.x=sin(walk_time)*0.32
     else:
         velocity.x=move_toward(velocity.x,0,delta*18)
         velocity.z=move_toward(velocity.z,0,delta*18)
         body_root.position.y=move_toward(body_root.position.y,0,delta*0.3)
+        left_leg.rotation.x=lerp(left_leg.rotation.x,0.0,delta*8.0)
+        right_leg.rotation.x=lerp(right_leg.rotation.x,0.0,delta*8.0)
+        left_arm.rotation.x=lerp(left_arm.rotation.x,0.0,delta*8.0)
+        right_arm.rotation.x=lerp(right_arm.rotation.x,0.0,delta*8.0)
     if not is_on_floor():
         velocity.y-=gravity*delta
     else:
@@ -112,5 +148,3 @@ func _input(event):
         elif event.position.x<get_viewport().size.x*0.48:
             stick_vector=(event.position-Vector2(110,390))/75.0
             stick_vector=stick_vector.limit_length(1.0)
-    elif event is InputEventScreenTouch and not event.pressed:
-        stick_vector=Vector2.ZERO
