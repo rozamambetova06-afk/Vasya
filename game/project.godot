@@ -9,7 +9,7 @@ config/description="A compact third-person neighborhood exploration game."
 [display]
 window/size/viewport_width=960
 window/size/viewport_height=540
-window/handheld/orientation=landscape
+window/handheld/orientation=0
 window/stretch/mode="canvas_items"
 
 [rendering]
