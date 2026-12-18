@@ -15,13 +15,12 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build optimized APK
+      - name: Build installable debug APK
         run: |
-          gradle assembleRelease
-          echo 'APK files:'
-          find app/build/outputs -type f -name '*.apk' -print
+          gradle assembleDebug
+          find app/build/outputs/apk/debug -type f -name '*.apk' -print
       - uses: actions/upload-artifact@v4
         with:
           name: Grove-Street-Demo-APK
-          path: app/build/outputs/**/*.apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
