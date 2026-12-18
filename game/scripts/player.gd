@@ -14,6 +14,12 @@ var stick_origin=Vector2(110,390)
 var stick_vector=Vector2.ZERO
 
 func _ready():
+    var collider=CollisionShape3D.new()
+    var capsule=CapsuleShape3D.new()
+    capsule.radius=0.34
+    capsule.height=2.05
+    collider.shape=capsule
+    add_child(collider)
     _make_character()
     var pivot=Node3D.new()
     pivot.position=Vector3(0,1.55,0)
@@ -91,8 +97,11 @@ func _input(event):
         if event.pressed and event.position.x>get_viewport().size.x*0.48:
             touch_look=event.index
             last_touch=event.position
-        elif not event.pressed and event.index==touch_look:
-            touch_look=-1
+        elif not event.pressed:
+            if event.index==touch_look:
+                touch_look=-1
+            if event.position.x<get_viewport().size.x*0.55:
+                stick_vector=Vector2.ZERO
     elif event is InputEventScreenDrag:
         if event.index==touch_look:
             var d=event.position-last_touch
