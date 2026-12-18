@@ -33,6 +33,7 @@ jobs:
           wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
           unzip -q Godot_v4.3-stable_linux.x86_64.zip -d godot-bin
           chmod +x godot-bin/Godot_v4.3-stable_linux.x86_64
+          ln -sf "$PWD/godot-bin/Godot_v4.3-stable_linux.x86_64" "$PWD/godot-bin/godot"
           echo "$PWD/godot-bin" >> "$GITHUB_PATH"
       - name: Install export templates
         run: |
@@ -44,6 +45,15 @@ jobs:
         run: |
           mkdir -p "$HOME/.config/godot"
           keytool -genkeypair -v -keystore "$HOME/.config/godot/android_debug.keystore" -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "/usr/local/lib/android/sdk"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$HOME/.config/godot/android_debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
           cat > game/export_presets.cfg <<'EOF'
           [preset.0]
           name="Android"
@@ -70,7 +80,7 @@ jobs:
           version/code=1
           version/name="1.0"
           screen/immersive_mode=true
-          screen/orientation=1
+          screen/orientation=3
           permissions/internet=false
           permissions/access_network_state=false
           architectures/arm64-v8a=true
