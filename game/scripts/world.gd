@@ -71,7 +71,7 @@ func cylinder(parent,pos,r,h,material):
     return mi
 
 func _build_world():
-    box(self,Vector3(0,-0.28,0),Vector3(100,0.5,100),"grass")
+    box(self,Vector3(0,-0.28,0),Vector3(100,0.5,100),"grass",true)
     _add_bounds()
     box(self,Vector3(0,-0.08,0),Vector3(15,0.18,100),"asphalt")
     box(self,Vector3(0,0.015,0),Vector3(15,0.035,100),"asphalt")
