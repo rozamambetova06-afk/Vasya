@@ -2,3 +2,4 @@ Grove Street Mobile - Android build target. Generated project source; APK produc
 Build settings corrected.
 Verbose export and keystore diagnostics enabled.
 ETC2 ASTC compression enabled for Android export.
+Runtime smoke test and APK signature check enabled.
