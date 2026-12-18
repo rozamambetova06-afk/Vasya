@@ -140,6 +140,33 @@ class GroveRenderer : GLSurfaceView.Renderer {
             cube(18f,0.55f,z,0.12f,1.1f,0.12f,0.72f,0.66f,0.52f)
         }
         tree(-19f,2f,-8f); tree(19f,2f,10f); tree(-10f,2f,19f); tree(12f,2f,22f)
+        // Street furniture, layered landscaping and neighborhood props
+        for (i in 0..5) {
+            val z = -7f + i * 2.8f
+            streetLamp(-16.5f, z)
+            streetLamp(16.5f, z + 1.2f)
+            // low front-yard fences with gate openings
+            if (i % 2 == 0) {
+                cube(-10.2f,0.42f,z,3.8f,0.84f,0.10f,0.72f,0.68f,0.57f)
+                cube(10.2f,0.42f,z+1f,3.8f,0.84f,0.10f,0.72f,0.68f,0.57f)
+            }
+        }
+        // parked cars along the curb
+        car(-10.7f, -7.0f, 0.15f, 0.20f, 0.27f)
+        car(11.0f, 7.0f, 0.72f, 0.16f, 0.12f)
+        car(-5.0f, 20.0f, 0.16f, 0.22f, 0.34f)
+        // mailboxes, bins, utility poles and curb details
+        for (i in 0..3) {
+            val z = -5f + i * 4.5f
+            cube(-10.0f,0.62f,z,0.38f,1.05f,0.32f,0.10f,0.14f,0.18f)
+            cube(10.0f,0.48f,z+1f,0.62f,0.88f,0.58f,0.12f,0.30f,0.20f)
+            cube(-20.0f,4.0f,z,0.16f,8.0f,0.16f,0.28f,0.22f,0.14f)
+        }
+        // distant skyline silhouettes give the block depth
+        for (i in 0..8) {
+            val x = -30f + i * 7.5f
+            cube(x,2.4f,29f,5.5f,4.8f,1.0f,0.30f,0.36f,0.31f)
+        }
         // Player character
         character()
     }
@@ -155,12 +182,47 @@ class GroveRenderer : GLSurfaceView.Renderer {
         cube(x,3.0f,z,2.7f,3.0f,2.7f,0.10f,0.34f,0.14f)
         cube(x+0.7f,3.3f,z-0.4f,1.8f,2.0f,1.8f,0.12f,0.40f,0.16f)
     }
+    private fun streetLamp(x:Float,z:Float) {
+        cube(x,2.5f,z,0.14f,5.0f,0.14f,0.16f,0.17f,0.18f)
+        cube(x+0.65f,4.85f,z,1.35f,0.12f,0.12f,0.16f,0.17f,0.18f)
+        cube(x+1.25f,4.68f,z,0.42f,0.22f,0.34f,0.92f,0.82f,0.55f)
+    }
+    private fun car(x:Float,z:Float,r:Float,g:Float,b:Float) {
+        cube(x,0.62f,z,2.05f,0.72f,4.0f,r,g,b)
+        cube(x,1.18f,z-0.22f,1.72f,0.72f,2.05f,0.12f,0.17f,0.21f)
+        cube(x,1.17f,z-1.28f,1.5f,0.48f,0.06f,0.35f,0.55f,0.62f)
+        cube(x,1.17f,z+0.82f,1.5f,0.48f,0.06f,0.35f,0.55f,0.62f)
+        for (side in listOf(-1f,1f)) for (end in listOf(-1.25f,1.25f))
+            cube(x+side*1.02f,0.38f,z+end,0.22f,0.62f,0.82f,0.055f,0.06f,0.065f)
+        cube(x-0.72f,0.68f,z-2.02f,0.32f,0.20f,0.06f,0.95f,0.82f,0.48f)
+        cube(x+0.72f,0.68f,z-2.02f,0.32f,0.20f,0.06f,0.95f,0.82f,0.48f)
+    }
     private fun character() {
         val x=px; val z=pz
-        cube(x,1.0f,z,0.62f,1.45f,0.38f,0.12f,0.20f,0.30f,angle)
-        cube(x,1.95f,z,0.48f,0.48f,0.43f,0.48f,0.32f,0.22f,angle)
-        cube(x-0.19f,0.28f,z,0.19f,0.62f,0.22f,0.10f,0.12f,0.16f,angle)
-        cube(x+0.19f,0.28f,z,0.19f,0.62f,0.22f,0.10f,0.12f,0.16f,angle)
+        val moving = abs(moveX)+abs(moveY) > 0.12f
+        val t = System.nanoTime()/1.0e9
+        val stride = if(moving) sin(t*(if(running) 13.0 else 8.0)).toFloat()*0.48f else 0f
+        val bob = if(moving) abs(sin(t*8.0)).toFloat()*0.045f else 0f
+        // torso, neck and head
+        cube(x,1.02f+bob,z,0.58f,0.92f,0.34f,0.08f,0.18f,0.30f,angle)
+        cube(x,1.54f+bob,z,0.22f,0.20f,0.22f,0.48f,0.31f,0.21f,angle)
+        cube(x,1.88f+bob,z,0.38f,0.43f,0.36f,0.55f,0.37f,0.25f,angle)
+        // hair and face details
+        cube(x,2.10f+bob,z+0.015f,0.40f,0.16f,0.38f,0.08f,0.055f,0.04f,angle)
+        cube(x-0.105f,1.91f+bob,z-0.181f,0.045f,0.045f,0.025f,0.04f,0.035f,0.03f,angle)
+        cube(x+0.105f,1.91f+bob,z-0.181f,0.045f,0.045f,0.025f,0.04f,0.035f,0.03f,angle)
+        // articulated arms and legs
+        val armL = stride*0.72f
+        val armR = -stride*0.72f
+        limb(x-0.39f,1.12f+bob,z,0.17f,0.62f,0.18f,0.12f,0.16f,0.23f,angle+armL*0.35f)
+        limb(x+0.39f,1.12f+bob,z,0.17f,0.62f,0.18f,0.12f,0.16f,0.23f,angle+armR*0.35f)
+        limb(x-0.17f,0.48f,z,0.20f,0.68f,0.22f,0.07f,0.09f,0.13f,angle+stride)
+        limb(x+0.17f,0.48f,z,0.20f,0.68f,0.22f,0.07f,0.09f,0.13f,angle-stride)
+        cube(x-0.17f,0.10f,z-0.03f,0.25f,0.18f,0.40f,0.045f,0.045f,0.05f,angle+stride)
+        cube(x+0.17f,0.10f,z-0.03f,0.25f,0.18f,0.40f,0.045f,0.045f,0.05f,angle-stride)
+    }
+    private fun limb(x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float,r:Float,g:Float,b:Float,rot:Float) {
+        cube(x,y,z,sx,sy,sz,r,g,b,rot)
     }
     private fun cube(x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float,r:Float,g:Float,b:Float,rot:Float=0f) {
         Matrix.setIdentityM(model,0); Matrix.translateM(model,0,x,y,z); Matrix.rotateM(model,0,Math.toDegrees(rot.toDouble()).toFloat(),0f,1f,0f); Matrix.scaleM(model,0,sx,sy,sz)
