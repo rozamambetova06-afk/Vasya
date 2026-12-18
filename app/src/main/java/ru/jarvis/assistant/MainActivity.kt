@@ -133,13 +133,37 @@ class GroveRenderer : GLSurfaceView.Renderer {
         house(14f,-1f, 5f,0.78f,0.68f,0.54f)
         house(-6f,-14f,15f,0.73f,0.69f,0.58f)
         house(7f,-14f,17f,0.70f,0.65f,0.52f)
-        // Fences, trees, streetlights
-        for(i in 0..7) {
-            val z=-8f+i*2.2f
-            cube(-18f,0.55f,z,0.12f,1.1f,0.12f,0.72f,0.66f,0.52f)
-            cube(18f,0.55f,z,0.12f,1.1f,0.12f,0.72f,0.66f,0.52f)
+        // Curbs, driveways and road paint
+        for(i in 0..5) {
+            val z=-8f+i*4.4f
+            cube(-12.0f,0.035f,z,3.8f,0.08f,2.4f,0.48f,0.45f,0.39f)
+            cube(12.0f,0.035f,z+1.0f,3.8f,0.08f,2.4f,0.48f,0.45f,0.39f)
+        }
+        for(i in 0..5) {
+            val z=10f+i*2.0f
+            cube(-0.02f,0.045f,z,0.12f,0.018f,0.95f,0.91f,0.79f,0.50f)
+        }
+        // Fences, trees, streetlights and planted yards
+        for(i in 0..22) {
+            val z=-10f+i*1.25f
+            if(i%5!=2) {
+                cube(-18f,0.48f,z,0.10f,0.96f,0.10f,0.66f,0.58f,0.45f)
+                cube(18f,0.48f,z,0.10f,0.96f,0.10f,0.66f,0.58f,0.45f)
+            }
+        }
+        for(i in 0..5) {
+            val z=-9f+i*4.0f
+            cube(-18f,0.92f,z,0.12f,0.12f,3.6f,0.76f,0.69f,0.55f)
+            cube(18f,0.92f,z,0.12f,0.12f,3.6f,0.76f,0.69f,0.55f)
         }
         tree(-19f,2f,-8f); tree(19f,2f,10f); tree(-10f,2f,19f); tree(12f,2f,22f)
+        tree(-19f,2f,16f); tree(19f,2f,-13f); tree(-5f,2f,-20f); tree(7f,2f,-19f)
+        // Bushes and flower beds
+        for(i in 0..5) {
+            val z=-8f+i*4.0f
+            sphere(-10.0f,0.65f,z,0.95f,0.62f,0.72f,0.13f,0.31f,0.12f)
+            sphere(10.0f,0.65f,z+1f,0.95f,0.62f,0.72f,0.15f,0.35f,0.13f)
+        }
         // Street furniture, layered landscaping and neighborhood props
         for (i in 0..5) {
             val z = -7f + i * 2.8f
@@ -171,16 +195,48 @@ class GroveRenderer : GLSurfaceView.Renderer {
         character()
     }
     private fun house(x:Float,y:Float,z:Float,r:Float,g:Float,b:Float) {
-        cube(x,1.45f,z,6.2f,2.9f,5.0f,r,g,b)
-        cube(x,3.15f,z,6.7f,0.35f,5.5f,0.22f,0.20f,0.20f)
-        cube(x,0.85f,z-2.53f,1.0f,1.7f,0.08f,0.28f,0.19f,0.13f)
-        cube(x-1.8f,1.9f,z-2.57f,0.95f,0.85f,0.07f,0.22f,0.55f,0.70f)
-        cube(x+1.8f,1.9f,z-2.57f,0.95f,0.85f,0.07f,0.22f,0.55f,0.70f)
+        // foundation, stucco walls, flat roof and parapet
+        cube(x,0.22f,z,6.55f,0.38f,5.35f,0.43f,0.40f,0.34f)
+        cube(x,1.72f,z,6.2f,2.75f,5.0f,r,g,b)
+        cube(x,3.18f,z,6.72f,0.34f,5.55f,0.19f,0.18f,0.18f)
+        cube(x,3.38f,z-2.55f,6.65f,0.12f,0.16f,0.28f,0.26f,0.23f)
+        // front door, frame, step and porch canopy
+        cube(x,1.12f,z-2.56f,1.10f,2.05f,0.10f,0.25f,0.15f,0.10f)
+        cube(x,1.10f,z-2.625f,0.82f,1.76f,0.035f,0.39f,0.23f,0.14f)
+        sphere(x+0.27f,1.08f,z-2.68f,0.055f,0.055f,0.055f,0.85f,0.68f,0.30f)
+        cube(x,0.16f,z-3.05f,1.8f,0.22f,1.0f,0.55f,0.52f,0.46f)
+        cube(x,2.25f,z-3.0f,2.0f,0.14f,0.85f,0.24f,0.22f,0.20f)
+        cube(x-0.82f,1.1f,z-2.85f,0.12f,2.2f,0.12f,0.80f,0.75f,0.64f)
+        cube(x+0.82f,1.1f,z-2.85f,0.12f,2.2f,0.12f,0.80f,0.75f,0.64f)
+        // detailed windows with frames, sills and blue reflective panes
+        for(side in listOf(-1f,1f)) {
+            val wx=x+side*1.95f
+            cube(wx,1.95f,z-2.57f,1.22f,1.08f,0.12f,0.82f,0.76f,0.63f)
+            cube(wx,1.95f,z-2.65f,0.98f,0.84f,0.035f,0.15f,0.42f,0.57f)
+            cube(wx,1.95f,z-2.68f,0.055f,0.84f,0.025f,0.72f,0.68f,0.57f)
+            cube(wx,1.95f,z-2.68f,0.98f,0.045f,0.025f,0.72f,0.68f,0.57f)
+            cube(wx,1.38f,z-2.68f,1.30f,0.12f,0.22f,0.76f,0.70f,0.59f)
+        }
+        // side windows visible while walking around the block
+        for(side in listOf(-1f,1f)) {
+            cube(x+side*3.13f,1.95f,z,0.10f,0.90f,1.25f,0.78f,0.72f,0.60f)
+            cube(x+side*3.20f,1.95f,z,0.035f,0.70f,1.02f,0.18f,0.43f,0.58f)
+        }
+        // rain gutters and small roof vents
+        cube(x-3.22f,3.0f,z,0.12f,0.20f,5.45f,0.25f,0.24f,0.22f)
+        cube(x+3.22f,3.0f,z,0.12f,0.20f,5.45f,0.25f,0.24f,0.22f)
+        cube(x-1.6f,3.45f,z+1.4f,0.42f,0.16f,0.42f,0.30f,0.29f,0.26f)
+        // AC unit and wall-mounted lamp
+        cube(x+2.55f,2.65f,z-2.68f,0.42f,0.32f,0.18f,0.62f,0.63f,0.58f)
+        cube(x-0.75f,2.52f,z-2.70f,0.18f,0.24f,0.10f,0.95f,0.78f,0.42f)
     }
     private fun tree(x:Float,y:Float,z:Float) {
-        cube(x,1f,z,0.45f,2f,0.45f,0.30f,0.19f,0.10f)
-        cube(x,3.0f,z,2.7f,3.0f,2.7f,0.10f,0.34f,0.14f)
-        cube(x+0.7f,3.3f,z-0.4f,1.8f,2.0f,1.8f,0.12f,0.40f,0.16f)
+        cube(x,1.55f,z,0.42f,3.1f,0.42f,0.28f,0.17f,0.09f)
+        cube(x,2.55f,z,0.20f,1.6f,0.20f,0.31f,0.19f,0.10f)
+        sphere(x,4.0f,z,1.55f,1.75f,1.55f,0.10f,0.30f,0.11f)
+        sphere(x-0.85f,3.55f,z+0.20f,1.15f,1.2f,1.15f,0.13f,0.36f,0.13f)
+        sphere(x+0.82f,3.72f,z-0.18f,1.20f,1.28f,1.20f,0.12f,0.33f,0.12f)
+        sphere(x+0.15f,4.75f,z+0.45f,0.85f,0.9f,0.85f,0.16f,0.39f,0.14f)
     }
     private fun streetLamp(x:Float,z:Float) {
         cube(x,2.5f,z,0.14f,5.0f,0.14f,0.16f,0.17f,0.18f)
@@ -188,14 +244,38 @@ class GroveRenderer : GLSurfaceView.Renderer {
         cube(x+1.25f,4.68f,z,0.42f,0.22f,0.34f,0.92f,0.82f,0.55f)
     }
     private fun car(x:Float,z:Float,r:Float,g:Float,b:Float) {
-        cube(x,0.62f,z,2.05f,0.72f,4.0f,r,g,b)
-        cube(x,1.18f,z-0.22f,1.72f,0.72f,2.05f,0.12f,0.17f,0.21f)
-        cube(x,1.17f,z-1.28f,1.5f,0.48f,0.06f,0.35f,0.55f,0.62f)
-        cube(x,1.17f,z+0.82f,1.5f,0.48f,0.06f,0.35f,0.55f,0.62f)
-        for (side in listOf(-1f,1f)) for (end in listOf(-1.25f,1.25f))
-            cube(x+side*1.02f,0.38f,z+end,0.22f,0.62f,0.82f,0.055f,0.06f,0.065f)
-        cube(x-0.72f,0.68f,z-2.02f,0.32f,0.20f,0.06f,0.95f,0.82f,0.48f)
-        cube(x+0.72f,0.68f,z-2.02f,0.32f,0.20f,0.06f,0.95f,0.82f,0.48f)
+        // low-poly sedan with hood, trunk, cabin and bumpers
+        cube(x,0.62f,z,2.05f,0.66f,4.25f,r,g,b)
+        cube(x,0.91f,z-1.38f,1.98f,0.34f,1.35f,r*0.88f,g*0.88f,b*0.88f)
+        cube(x,0.91f,z+1.48f,1.98f,0.34f,1.10f,r*0.88f,g*0.88f,b*0.88f)
+        cube(x,1.20f,z-0.20f,1.72f,0.82f,2.10f,0.12f,0.16f,0.19f)
+        cube(x,1.23f,z-1.25f,1.42f,0.56f,0.06f,0.25f,0.48f,0.56f)
+        cube(x,1.23f,z+0.86f,1.42f,0.56f,0.06f,0.25f,0.48f,0.56f)
+        cube(x-0.86f,1.18f,z-0.18f,0.045f,0.52f,1.75f,0.24f,0.45f,0.52f)
+        cube(x+0.86f,1.18f,z-0.18f,0.045f,0.52f,1.75f,0.24f,0.45f,0.52f)
+        for (side in listOf(-1f,1f)) for (end in listOf(-1.32f,1.32f)) {
+            sphere(x+side*1.0f,0.42f,z+end,0.34f,0.38f,0.28f,0.035f,0.04f,0.045f)
+            sphere(x+side*1.17f,0.42f,z+end,0.16f,0.20f,0.13f,0.42f,0.43f,0.42f)
+        }
+        cube(x-0.72f,0.67f,z-2.13f,0.36f,0.22f,0.06f,0.98f,0.88f,0.62f)
+        cube(x+0.72f,0.67f,z-2.13f,0.36f,0.22f,0.06f,0.98f,0.88f,0.62f)
+        cube(x,0.43f,z-2.15f,1.35f,0.16f,0.12f,0.12f,0.13f,0.14f)
+        cube(x,0.42f,z+2.14f,1.55f,0.16f,0.12f,0.12f,0.13f,0.14f)
+        cube(x,0.62f,z+2.22f,0.85f,0.22f,0.04f,0.75f,0.08f,0.06f)
+    }
+    private fun sphere(x:Float,y:Float,z:Float,sx:Float,sy:Float,sz:Float,r:Float,g:Float,b:Float) {
+        val v=ArrayList<Float>(); val lat=8; val lon=10
+        for(i in 0 until lat) {
+            val a=-PI/2.0+i*PI/lat; val an=-PI/2.0+(i+1)*PI/lat
+            for(j in 0 until lon) {
+                val q=j*2*PI/lon; val qn=(j+1)*2*PI/lon
+                fun point(aa:Double,qq:Double):FloatArray = floatArrayOf((cos(aa)*cos(qq)).toFloat(),sin(aa).toFloat(),(cos(aa)*sin(qq)).toFloat())
+                val p1=point(a,q); val p2=point(an,q); val p3=point(an,qn); val p4=point(a,qn)
+                for(p in listOf(p1,p2,p3,p1,p3,p4)) { v.add(p[0]);v.add(p[1]);v.add(p[2]) }
+            }
+        }
+        Matrix.setIdentityM(model,0); Matrix.translateM(model,0,x,y,z); Matrix.scaleM(model,0,sx,sy,sz)
+        Matrix.multiplyMM(mvp,0,vp,0,model,0); shader.draw(v.toFloatArray(),mvp,r,g,b)
     }
     private fun character() {
         val x=px; val z=pz
