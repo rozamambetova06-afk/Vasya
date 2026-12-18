@@ -19,6 +19,7 @@ func _ready():
     capsule.radius=0.34
     capsule.height=2.05
     collider.shape=capsule
+    collider.position.y=1.0
     add_child(collider)
     _make_character()
     var pivot=Node3D.new()
