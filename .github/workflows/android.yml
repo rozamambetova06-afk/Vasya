@@ -1,13 +1,10 @@
-name: Build JARVIS Android APK
-
+name: Build Grove Street Demo APK
 on:
   push:
-    branches: [ main ]
+    branches: [ grove-street-demo ]
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -18,9 +15,9 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build optimized installable release APK
+      - name: Build optimized APK
         run: gradle assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-release-apk
+          name: Grove-Street-Demo-APK
           path: app/build/outputs/apk/release/app-release.apk
