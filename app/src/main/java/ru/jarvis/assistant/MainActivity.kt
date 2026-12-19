@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
         var mode by remember { mutableStateOf("Универсальный") }
         var input by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
+        var streamingAnswer by remember { mutableStateOf("") }
         var status by remember { mutableStateOf(if (apiKey.isBlank()) "Добавь API-ключ Pemius" else "Подключён профиль GPT-6.3 Astra") }
         var chats by remember { mutableStateOf(readChats()) }
         var activeMessages by remember { mutableStateOf(chats.lastOrNull()?.messages ?: emptyList()) }
@@ -104,6 +105,7 @@ class MainActivity : ComponentActivity() {
             val updated = activeMessages + ChatMessage("user", prompt)
             persistChat(updated)
             busy = true
+            streamingAnswer = ""
             status = "GPT-6.3 Astra отвечает…"
             val system = buildString {
                 append("Ты GO AI — полноценный русскоязычный личный ИИ-помощник. ")
@@ -120,12 +122,16 @@ class MainActivity : ComponentActivity() {
                 if (projects.isNotEmpty()) append("\n\nПРОЕКТЫ:\n" + projects.joinToString("\n"))
                 if (tasks.isNotEmpty()) append("\n\nЗАДАЧИ:\n" + tasks.joinToString("\n"))
             }
-            callPemius(apiKey, system, updated) { result ->
+            callPemius(apiKey, system, updated, onUpdate = { partial ->
+                runOnUiThread { streamingAnswer = partial }
+            }) { result ->
                 runOnUiThread {
                     result.onSuccess { answer ->
                         persistChat(updated + ChatMessage("assistant", answer))
+                        streamingAnswer = ""
                         status = "Готово · $MODEL"
                     }.onFailure { error ->
+                        streamingAnswer = ""
                         status = "Ошибка API: ${error.message ?: "проверь ключ и баланс"}"
                         persistChat(updated + ChatMessage("assistant", "Не удалось получить ответ. ${error.message ?: ""}"))
                     }
@@ -167,7 +173,12 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
-                                if (busy) item { Text("Astra думает…", color = Accent, modifier = Modifier.padding(8.dp)) }
+                                if (busy) item {
+                                    Surface(color = Panel, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Text(if (streamingAnswer.isBlank()) "Astra думает…" else streamingAnswer,
+                                            color = Color(0xFFEAF0F5), lineHeight = 21.sp, modifier = Modifier.padding(13.dp))
+                                    }
+                                }
                             }
                             OutlinedTextField(
                                 value = input, onValueChange = { input = it },
@@ -227,21 +238,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun callPemius(key: String, system: String, messages: List<ChatMessage>, done: (Result<String>) -> Unit) {
+    private fun callPemius(
+        key: String, system: String, messages: List<ChatMessage>,
+        onUpdate: (String) -> Unit, done: (Result<String>) -> Unit
+    ) {
         val array = JSONArray().put(JSONObject().put("role", "system").put("content", system))
-        messages.takeLast(100).forEach { array.put(JSONObject().put("role", it.role).put("content", it.content)) }
+        // Send only recent turns; the local chat history remains intact.
+        messages.takeLast(20).forEach { array.put(JSONObject().put("role", it.role).put("content", it.content)) }
         val payload = JSONObject()
             .put("model", MODEL)
             .put("messages", array)
-            .put("max_tokens", 8192)
+            .put("max_tokens", 2048)
             .put("temperature", 0.7)
-            .put("stream", false)
+            .put("stream", true)
             .toString()
             .toRequestBody("application/json; charset=utf-8".toMediaType())
         val request = Request.Builder()
             .url(API_URL)
             .header("Authorization", "Bearer $key")
             .header("Content-Type", "application/json")
+            .header("Accept", "text/event-stream")
             .header("Idempotency-Key", "goai-${UUID.randomUUID()}")
             .post(payload)
             .build()
@@ -249,18 +265,35 @@ class MainActivity : ComponentActivity() {
             override fun onFailure(call: Call, e: IOException) = done(Result.failure(e))
             override fun onResponse(call: Call, response: Response) {
                 response.use {
-                    val raw = it.body?.string().orEmpty()
                     if (!it.isSuccessful) {
+                        val raw = it.body?.string().orEmpty()
                         val message = try { JSONObject(raw).optJSONObject("error")?.optString("message") ?: raw } catch (_: Exception) { raw }
                         done(Result.failure(IOException("HTTP ${it.code}: ${message.take(500)}")))
                         return
                     }
                     try {
-                        val answer = JSONObject(raw).getJSONArray("choices").getJSONObject(0)
-                            .getJSONObject("message").optString("content")
-                        if (answer.isBlank()) done(Result.failure(IOException("Модель вернула пустой ответ")))
-                        else done(Result.success(answer))
-                    } catch (e: Exception) { done(Result.failure(IOException("Не удалось разобрать ответ API: ${e.message}"))) }
+                        val reader = it.body?.charStream()?.buffered()
+                            ?: throw IOException("Пустое тело ответа API")
+                        val answer = StringBuilder()
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (!line.startsWith("data:")) continue
+                            val data = line.removePrefix("data:").trim()
+                            if (data.isEmpty() || data == "[DONE]") continue
+                            val chunk = try {
+                                JSONObject(data).optJSONArray("choices")
+                                    ?.optJSONObject(0)?.optJSONObject("delta")?.optString("content").orEmpty()
+                            } catch (_: Exception) { "" }
+                            if (chunk.isNotEmpty()) {
+                                answer.append(chunk)
+                                onUpdate(answer.toString())
+                            }
+                        }
+                        if (answer.isBlank()) done(Result.failure(IOException("Потоковый ответ пуст. Возможно, провайдер не поддерживает streaming.")))
+                        else done(Result.success(answer.toString()))
+                    } catch (e: Exception) {
+                        done(Result.failure(IOException("Ошибка потокового ответа: ${e.message}")))
+                    }
                 }
             }
         })
