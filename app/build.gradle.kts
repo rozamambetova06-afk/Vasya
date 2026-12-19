@@ -5,15 +5,15 @@ plugins {
 }
 
 android {
-    namespace = "ru.jarvis.assistant"
+    namespace = "ai.go.assistant"
     compileSdk = 35
 
     defaultConfig {
         applicationId = "ai.go.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.0"
+        versionCode = 4
+        versionName = "1.0.1"
     }
 
     buildFeatures { compose = true }
@@ -43,8 +43,6 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
