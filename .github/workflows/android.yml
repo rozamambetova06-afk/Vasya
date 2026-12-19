@@ -1,4 +1,4 @@
-name: Build JARVIS Android APK
+name: Build GO AI Android APK
 
 on:
   push:
@@ -18,9 +18,16 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build optimized installable release APK
-        run: gradle assembleRelease
-      - uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-release-apk
+          gradle-version: '8.9'
+      - name: Verify Gradle
+        run: gradle --version
+      - name: Build installable release APK
+        run: gradle --no-daemon --stacktrace assembleRelease
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: GO-AI-release-apk
           path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
