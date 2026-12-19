@@ -9,11 +9,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "ru.jarvis.assistant"
+        applicationId = "ai.go.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.0.0"
     }
 
     buildFeatures { compose = true }
@@ -27,7 +27,6 @@ android {
 
     buildTypes {
         release {
-            // Shrink unused library code and resources from the installable APK.
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.getByName("debug")
@@ -44,8 +43,6 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
-
-    // JARVIS foundations: local database, encrypted API credentials, network/API access.
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
