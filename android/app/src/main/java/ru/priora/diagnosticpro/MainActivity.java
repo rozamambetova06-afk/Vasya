@@ -27,15 +27,8 @@ public class MainActivity extends Activity {
     private void ui(){ScrollView sc=new ScrollView(this);LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(24,24,24,24);sc.addView(l);
       l.addView(label("Priora Diagnostic PRO",26));l.addView(label("Диагностика двигателя LADA Priora через ELM327 Bluetooth. Включите зажигание и подключитесь к сопряжённому адаптеру.",16));
       status=label("Статус: не подключено",16);l.addView(status);devices=new Spinner(this);l.addView(devices);btn(l,"Обновить Bluetooth",v->refresh());btn(l,"Подключиться к ELM327",v->connect());btn(l,"Автоопределение ЭБУ / протокола",v->identifyEcu());
-      l.addView(label("БЫСТРАЯ ДИАГНОСТИКА",20));btn(l,"Проверить связь с ЭБУ",v->run("ATI\nAT@1\n0100"));
-      btn(l,"Все ошибки: сохранённые + ожидающие",v->run("03\n07"));
-      btn(l,"Расширенные параметры двигателя",v->run("0105\n010C\n010D\n0111\n0104\n010F\n0110\n010B\n0106\n0107\n0108\n0109\n010E\n0114\n012F\n0142\n0146\n015C"));
-      btn(l,"Стоп-кадр неисправности (Freeze Frame)",v->run("0202\n0205\n020C\n020D\n020F\n020B"));
-      btn(l,"Мониторы готовности и поддерживаемые PID",v->run("0101\n0100\n0120\n0140"));
-      btn(l,"Идентификация автомобиля (VIN / калибровка)",v->run("0902\n0904\n0906"));
-      btn(l,"Тесты бортового мониторинга (Mode 06)",v->run("0600\n0601\n0602\n0603"));
-      btn(l,"Текущие параметры двигателя (Live Data)",v->run("0105\n010C\n010D\n0111\n0104\n010F\n0110"));
-      btn(l,"Стереть ошибки двигателя",v->new AlertDialog.Builder(this).setTitle("Очистить коды?").setMessage("Сначала сохраните отчёт. Команда очистит стандартные OBD ошибки и может сбросить readiness-мониторы.").setNegativeButton("Отмена",null).setPositiveButton("Очистить",(d,w)->run("04")).show());
+      l.addView(label("ЕДИНАЯ ДИАГНОСТИКА",20));
+      btn(l,"ПОЛНАЯ ДИАГНОСТИКА — ОДИН ОБЩИЙ ОТЧЁТ",v->runFullDiagnostic());
       btn(l,"Скопировать весь отчёт",v->copyReport());l.addView(label("ОТЧЁТ / РАСШИФРОВКА",18));result=label("Подключитесь и запустите диагностику. Здесь появятся коды, описания и PID.",14);l.addView(result);
       l.addView(label("Примечание: это стандартная OBD-II диагностика двигателя. ABS, airbag, кузовные и другие блоки могут требовать фирменный протокол/оборудование; приложение не имитирует их результаты.",13));setContentView(sc);}
     private void refresh(){try{BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter();if(a==null){status.setText("Bluetooth недоступен");return;}if(Build.VERSION.SDK_INT>=31&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},10);return;}paired=new ArrayList<>(a.getBondedDevices());ArrayList<String> names=new ArrayList<>();for(BluetoothDevice d:paired)names.add((d.getName()==null?"ELM327":d.getName())+" / "+d.getAddress());if(names.isEmpty())names.add("Сопрягите ELM327 в настройках Bluetooth");devices.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,names));}catch(Exception e){status.setText("Не удалось прочитать Bluetooth устройства");}}
@@ -68,6 +61,17 @@ public class MainActivity extends Activity {
         }catch(Exception e){runOnUiThread(()->status.setText("Не удалось выполнить запросы идентификации"));}});
     }
     private boolean hasEcuReply(String s){String h=s.toUpperCase(Locale.US).replaceAll("[^0-9A-F]","");return h.contains("4100")||h.contains("NO DATA")==false && h.matches(".*41[0-9A-F]{2}.*");}
+    private void runFullDiagnostic(){
+      if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
+      status.setText("Полная диагностика запущена… Не выключайте зажигание и не отключайте адаптер.");
+      worker.execute(()->{try{
+        String commands="ATDP\\n0100\\n0120\\n0140\\n0160\\n0101\\n03\\n07\\n0A\\n0104\\n0105\\n0106\\n0107\\n0108\\n0109\\n010B\\n010C\\n010D\\n010E\\n010F\\n0110\\n0111\\n0114\\n0115\\n011C\\n012F\\n0142\\n0146\\n015C\\n0202\\n0205\\n020C\\n020D\\n020F\\n020B\\n0600\\n0601\\n0602\\n0902\\n0904\\n0906";
+        String raw=send(commands);
+        String decoded=decode(raw);
+        String full="Priora Diagnostic PRO — ПОЛНЫЙ ОБЩИЙ ОТЧЁТ OBD-II\\n"+new Date()+"\\nАвтомобиль: LADA Priora 1.6 16V (конфигурация двигателя не подтверждена)\\nПримечание: собраны стандартные OBD-II ответы; фирменные блоки и неподдерживаемые PID не доступны через каждый ELM327.\\n\\nСЫРЫЕ ДАННЫЕ:\\n"+raw+"\\n"+decoded+"\\n\\nПроверки 0100/0120/0140/0160 показывают поддерживаемые диапазоны PID. NO DATA/пустой ответ означает отсутствие ответа на конкретный запрос, а не доказанную поломку.";
+        report=full;runOnUiThread(()->{status.setText("Полная диагностика завершена. Скопируй общий отчёт.");show(full);});
+      }catch(Exception e){runOnUiThread(()->status.setText("Ошибка полной диагностики: проверьте соединение и зажигание."));}});
+    }
     private void run(String cmds){if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}status.setText("Выполняется диагностика…");worker.execute(()->{try{String raw=send(cmds);String decoded=decode(raw);report="Priora Diagnostic PRO — отчёт OBD-II\n"+new Date()+"\n"+raw+"\n"+decoded+"\n";runOnUiThread(()->{status.setText("Диагностика завершена. Отчёт готов");show(report);});}catch(Exception e){runOnUiThread(()->status.setText("Ошибка обмена: проверьте соединение и включённое зажигание"));}});}
     private String send(String commands)throws Exception{StringBuilder all=new StringBuilder();for(String c:commands.split("\n")){c=c.trim();if(c.isEmpty())continue;out.write((c+"\r").getBytes("US-ASCII"));out.flush();ByteArrayOutputStream buf=new ByteArrayOutputStream();long end=System.currentTimeMillis()+4000;while(System.currentTimeMillis()<end){if(in.available()>0){int x=in.read();if(x=='>')break;if(x>=0)buf.write(x);}else Thread.sleep(25);}all.append(c).append(" -> ").append(buf.toString("US-ASCII").trim()).append("\n");}return all.toString();}
     private String decode(String raw){
