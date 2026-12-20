@@ -243,10 +243,10 @@ public class MainActivity extends Activity {
         if(d==null&&!paired.isEmpty()&&devices.getSelectedItemPosition()>=0)d=paired.get(devices.getSelectedItemPosition());
         if(d==null)return "Bluetooth-соединение отсутствует и не выбран сопряжённый ELM327. Подключите адаптер через кнопку «Подключиться к ELM327».";
         BluetoothSocket fresh=null;
-        try{BluetoothAdapter.getDefaultAdapter().cancelDiscovery();try{fresh=d.createRfcommSocketToServiceRecord(SPP);fresh.connect();}catch(Exception secureError){try{if(fresh!=null)fresh.close();}catch(Exception ignored){}fresh=d.createInsecureRfcommSocketToServiceRecord(SPP);fresh.connect();}socket=fresh;connectedDevice=d;in=fresh.getInputStream();out=fresh.getOutputStream();log.append("Bluetooth-соединение восстановлено автоматически.\\n");}
+        try{BluetoothAdapter.getDefaultAdapter().cancelDiscovery();try{fresh=d.createRfcommSocketToServiceRecord(SPP);fresh.connect();}catch(Exception secureError){try{if(fresh!=null)fresh.close();}catch(Exception ignored){}fresh=d.createInsecureRfcommSocketToServiceRecord(SPP);fresh.connect();}socket=fresh;connectedDevice=d;in=fresh.getInputStream();out=fresh.getOutputStream();log.append("Bluetooth-соединение восстановлено автоматически.\n");}
         catch(Exception reconnectError){try{if(fresh!=null)fresh.close();}catch(Exception ignored){}return "Bluetooth-соединение с ELM327 разорвано. Автоматическое переподключение не удалось; переподключите адаптер и повторите диагностику.";}
       }
-      String at=send("AT");log.append("Проверка ELM327: ").append(at).append("\\n");
+      String at=send("AT");log.append("Проверка ELM327: ").append(at).append("\n");
       if(!adapterResponds(at)){
         try{if(socket!=null)socket.close();}catch(Exception ignored){}
         BluetoothDevice d=connectedDevice;
