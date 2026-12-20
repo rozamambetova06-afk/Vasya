@@ -114,28 +114,78 @@ public class MainActivity extends Activity {
         report=full;runOnUiThread(()->{status.setText("Полная диагностика завершена. Скопируй общий отчёт.");show(full);});
       }catch(Exception e){runOnUiThread(()->status.setText("Ошибка полной диагностики: проверьте соединение и зажигание."));}});
     }
+    private boolean elmResponds(String raw){
+      if(raw==null)return false;
+      String u=raw.toUpperCase(Locale.US);
+      return u.contains("-> OK") || u.contains("-> ELM") || u.contains("-> AUTO,") || u.contains("-> ISO ");
+    }
+    private boolean positivePid(String raw,String pid){
+      if(raw==null)return false;
+      String h=raw.toUpperCase(Locale.US).replaceAll("[^0-9A-F]","");
+      return h.contains("41"+pid.toUpperCase(Locale.US));
+    }
     private void toggleLiveMonitoring(){
       if(liveMonitoring){liveMonitoring=false;status.setText("Остановка мониторинга…");return;}
-      if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
+      if(socket==null||!socket.isConnected()){status.setText("Bluetooth не подключён. Сначала подключитесь к ELM327.");return;}
       liveMonitoring=true;
-      status.setText("Мониторинг запущен. Не управляйте телефоном во время движения.");
+      status.setText("Мониторинг запущен. Во время движения телефон не трогать; настройку выполняйте только на стоянке.");
       worker.execute(()->{
         StringBuilder log=new StringBuilder();
-        int samples=0;
+        int samples=0, failedEcu=0;
         try{
-          log.append("Priora Diagnostic PRO — ЖУРНАЛ МОНИТОРИНГА ВО ВРЕМЯ ПОЕЗДКИ\n").append(new Date()).append("\n");
-          while(liveMonitoring && socket!=null && socket.isConnected()){
+          log.append("Priora Diagnostic PRO — ЖУРНАЛ МОНИТОРИНГА\n").append(new Date()).append("\n")
+             .append("Состояния Bluetooth / ELM327 / ЭБУ проверяются раздельно. NO DATA не является кодом неисправности.\n");
+          while(liveMonitoring){
+            if(socket==null||!socket.isConnected()){
+              log.append("\n").append(new Date()).append(" — Bluetooth: СОЕДИНЕНИЕ РАЗОРВАНО; опрос остановлен. Переподключите адаптер.\n");
+              report=log.toString(); break;
+            }
             String stamp=new Date().toString();
-            String raw=send("010C\n010D\n0105\n0111\n0104\n0106\n0107\n0142");
-            String decoded=decode(raw);
-            log.append("\n--- Снимок ").append(++samples).append(" / ").append(stamp).append(" ---\n")
-               .append(raw).append(decoded).append("\n");
-            if(log.length()>45000) log.delete(0,log.length()-35000);
+            StringBuilder cycle=new StringBuilder();
+            String ping=send("AT");
+            boolean elmOk=elmResponds(ping);
+            cycle.append("Проверка адаптера: ").append(ping).append("\n");
+            if(!elmOk){
+              Thread.sleep(1000);
+              String retry=send("AT");
+              cycle.append("Повторная проверка ELM327: ").append(retry).append("\n");
+              elmOk=elmResponds(retry);
+              if(!elmOk){
+                cycle.append("СОСТОЯНИЕ: Bluetooth-сокет открыт, но ELM327 не отвечает на AT. ЭБУ не опрашивался.\n");
+                log.append("\n--- Цикл ").append(++samples).append(" / ").append(stamp).append(" ---\n").append(cycle);
+                report=log.toString();
+                final int count=samples;
+                runOnUiThread(()->{if(liveMonitoring)status.setText("Мониторинг: "+count+" циклов. Нет ответа ELM327.");});
+                Thread.sleep(5000);
+                continue;
+              }
+            }
+            String rpm=send("010C");
+            cycle.append("Проверка ответа ЭБУ (010C): ").append(rpm).append("\n");
+            if(!positivePid(rpm,"0C")){
+              failedEcu++;
+              cycle.append("Повторная настройка подтверждённого ранее протокола KWP FAST (ATSP5)…\n");
+              cycle.append(send("ATSP5"));
+              Thread.sleep(500);
+              rpm=send("010C");
+              cycle.append("Повторный запрос 010C: ").append(rpm).append("\n");
+            }else failedEcu=0;
+            if(positivePid(rpm,"0C")){
+              String rest=send("010D\n0105\n0111\n0104\n0106\n0107\n0142");
+              cycle.append(rest).append(decode(rpm+"\n"+rest));
+              cycle.append("СОСТОЯНИЕ: ELM327 отвечает; ЭБУ двигателя отвечает положительно.\n");
+            }else{
+              cycle.append("СОСТОЯНИЕ: ELM327 отвечает, но ЭБУ не дал положительный ответ на 010C даже после повторной настройки KWP FAST. Это проблема/ограничение обмена, а не доказанная неисправность двигателя. Остальные PID в этом цикле пропущены.\n");
+              if(failedEcu>=3)cycle.append("Подсказка: три неудачных цикла. Проверьте питание адаптера, контакт диагностической колодки, массу, зажигание и совместимость ELM327.\n");
+            }
+            log.append("\n--- Цикл ").append(++samples).append(" / ").append(stamp).append(" ---\n").append(cycle);
+            if(log.length()>45000)log.delete(0,log.length()-35000);
             report=log.toString();
-            String shortStatus="Мониторинг: "+samples+" циклов. Последний опрос "+stamp+". Скопируй отчёт после остановки.";
-            runOnUiThread(()->{if(liveMonitoring)status.setText(shortStatus);});
+            final int count=samples;
+            final String state=positivePid(rpm,"0C")?"ELM327 и ЭБУ отвечают":"ELM327 отвечает; нет ответа ЭБУ";
+            runOnUiThread(()->{if(liveMonitoring)status.setText("Мониторинг: "+count+" циклов. "+state+".");});
             if(!liveMonitoring)break;
-            Thread.sleep(1200);
+            Thread.sleep(2500);
           }
         }catch(Exception e){
           log.append("\nМониторинг прерван: ").append(e.getClass().getSimpleName()).append(" — ").append(String.valueOf(e.getMessage()));
