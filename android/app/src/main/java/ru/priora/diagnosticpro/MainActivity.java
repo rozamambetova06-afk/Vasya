@@ -25,19 +25,18 @@ public class MainActivity extends Activity {
     private TextView label(String s,int z){TextView t=new TextView(this);t.setText(s);t.setTextSize(z);t.setPadding(0,12,0,12);return t;}
     private void btn(LinearLayout l,String s,View.OnClickListener c){Button b=new Button(this);b.setText(s);b.setOnClickListener(c);l.addView(b);}
     private void ui(){ScrollView sc=new ScrollView(this);LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(24,24,24,24);sc.addView(l);
-      l.addView(label("Priora Diagnostic PRO",26));l.addView(label("Диагностика двигателя LADA Priora через ELM327 Bluetooth. Включите зажигание и подключитесь к сопряжённому адаптеру.",16));
-      status=label("Статус: не подключено",16);l.addView(status);devices=new Spinner(this);l.addView(devices);btn(l,"Обновить Bluetooth",v->refresh());btn(l,"Подключиться к ELM327",v->connect());btn(l,"Автоопределение ЭБУ / протокола",v->identifyEcu());
-      l.addView(label("ЕДИНАЯ ДИАГНОСТИКА",20));
+      l.addView(label("Priora Diagnostic PRO 2.0",26));l.addView(label("Специализированная диагностика двигателя LADA Priora 1.6 16V. ELM327 Bluetooth • OBD-II • Live Data • DTC Expert.",16));
+      status=label("Статус: не подключено",16);l.addView(status);devices=new Spinner(this);l.addView(devices);btn(l,"Обновить Bluetooth",v->refresh());btn(l,"Подключиться к ELM327",v->connect());btn(l,"Проверить адаптер и связь",v->checkAdapter());btn(l,"Автоопределение ЭБУ / протокола",v->identifyEcu());
+      l.addView(label("PRIОRA PRO 2.0 — ДИАГНОСТИЧЕСКИЙ ЦЕНТР",20));
       btn(l,"ПОЛНАЯ ДИАГНОСТИКА — ОДИН ОБЩИЙ ОТЧЁТ",v->runFullDiagnostic());
       btn(l,"РАСШИРЕННЫЙ АНАЛИЗ ДАТЧИКОВ — 5 ЗАМЕРОВ",v->runAdvancedAnalysis());
       btn(l,"НАЧАТЬ / ОСТАНОВИТЬ МОНИТОРИНГ В ДВИЖЕНИИ",v->toggleLiveMonitoring());
       btn(l,"Скопировать весь отчёт",v->copyReport());l.addView(label("ОТЧЁТ / РАСШИФРОВКА",18));result=label("Подключитесь и запустите диагностику. Здесь появятся коды, описания и PID.",14);l.addView(result);
       l.addView(label("Примечание: это стандартная OBD-II диагностика двигателя. ABS, airbag, кузовные и другие блоки могут требовать фирменный протокол/оборудование; приложение не имитирует их результаты.",13));setContentView(sc);}
     private void refresh(){try{BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter();if(a==null){status.setText("Bluetooth недоступен");return;}if(Build.VERSION.SDK_INT>=31&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},10);return;}paired=new ArrayList<>(a.getBondedDevices());ArrayList<String> names=new ArrayList<>();for(BluetoothDevice d:paired)names.add((d.getName()==null?"ELM327":d.getName())+" / "+d.getAddress());if(names.isEmpty())names.add("Сопрягите ELM327 в настройках Bluetooth");devices.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,names));}catch(Exception e){status.setText("Не удалось прочитать Bluetooth устройства");}}
-    private void connect(){if(paired.isEmpty()){status.setText("Сначала сопрягите ELM327 в системных настройках Bluetooth");return;}BluetoothDevice d=paired.get(devices.getSelectedItemPosition());status.setText("Соединение…");worker.execute(()->{try{BluetoothAdapter.getDefaultAdapter().cancelDiscovery();BluetoothSocket s=null;try{s=d.createRfcommSocketToServiceRecord(SPP);s.connect();}catch(Exception secureError){try{if(s!=null)s.close();}catch(Exception ignored){}s=d.createInsecureRfcommSocketToServiceRecord(SPP);s.connect();}socket=s;connectedDevice=d;in=s.getInputStream();out=s.getOutputStream();String init=autoDetectProtocol();runOnUiThread(()->{status.setText("Подключено: "+d.getName()+"; "+(init.contains("ЭБУ отвечает")?"протокол подобран автоматически":"автопоиск завершён, ответа ЭБУ нет"));show("Автонастройка ELM327 и протокола:\n"+init);});}catch(Exception e){runOnUiThread(()->status.setText("Не удалось подключиться: проверьте адаптер, сопряжение и зажигание"));}});}
+    private void connect(){if(paired.isEmpty()){status.setText("Сначала сопрягите ELM327 в системных настройках Bluetooth");return;}BluetoothDevice d=paired.get(devices.getSelectedItemPosition());status.setText("Соединение…");worker.execute(()->{try{BluetoothAdapter.getDefaultAdapter().cancelDiscovery();BluetoothSocket s=null;try{s=d.createRfcommSocketToServiceRecord(SPP);s.connect();}catch(Exception secureError){try{if(s!=null)s.close();}catch(Exception ignored){}s=d.createInsecureRfcommSocketToServiceRecord(SPP);s.connect();}socket=s;connectedDevice=d;in=s.getInputStream();out=s.getOutputStream();String handshake=adapterHandshake();String init=handshake+"\n"+autoDetectProtocol();runOnUiThread(()->{status.setText("Подключено: "+d.getName()+"; "+(init.contains("ЭБУ отвечает")?"протокол подобран автоматически":"автопоиск завершён, ответа ЭБУ нет"));show("Автонастройка ELM327 и протокола:\n"+init);});}catch(Exception e){runOnUiThread(()->status.setText("Не удалось подключиться: проверьте адаптер, сопряжение и зажигание"));}});}
     private String autoDetectProtocol() throws Exception {
         StringBuilder log=new StringBuilder();
-        log.append(send("ATZ")).append("\n");
         log.append(send("ATE0")).append("\n");
         log.append(send("ATL0")).append("\n");
         log.append(send("ATS0")).append("\n");
@@ -235,7 +234,15 @@ public class MainActivity extends Activity {
       });
     }
     private void run(String cmds){if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}status.setText("Выполняется диагностика…");worker.execute(()->{try{String raw=send(cmds);String decoded=decode(raw);report="Priora Diagnostic PRO — отчёт OBD-II\n"+new Date()+"\n"+raw+"\n"+decoded+"\n";runOnUiThread(()->{status.setText("Диагностика завершена. Отчёт готов");show(report);});}catch(Exception e){runOnUiThread(()->status.setText("Ошибка обмена: проверьте соединение и включённое зажигание"));}});}
-    private boolean adapterResponds(String raw){if(raw==null)return false;String u=raw.toUpperCase(Locale.US);return u.contains("-> OK")||u.contains("ELM327")||u.contains("ELM329");}
+    private boolean adapterResponds(String raw){if(raw==null)return false;String u=raw.toUpperCase(Locale.US);return u.contains("-> OK")||u.contains("ELM327")||u.contains("ELM329")||u.contains("OBDII")||u.contains("OBD II")||u.contains("V1.")||u.contains("SEARCHING")||u.contains("AUTO,")||u.contains("ISO ");}
+    private String adapterHandshake() throws Exception {
+      StringBuilder log=new StringBuilder("Проверка ELM327: ");
+      try{while(in!=null&&in.available()>0)in.read();}catch(Exception ignored){}
+      String[] cmds={"AT","ATI","ATZ","ATWS","AT"};
+      for(String cmd:cmds){String answer=send(cmd);log.append("\n").append(cmd).append(" -> ").append(answer);if(adapterResponds(answer)){send("ATE0");send("ATL0");send("ATS0");send("ATH0");send("ATAT2");return log.append("\nELM327 отвечает; базовая настройка выполнена.").toString();}}
+      return log.append("\nНет распознанного ответа адаптера. Проверьте питание, контакт в разъёме и совместимость ELM327.").toString();
+    }
+    private void checkAdapter(){if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к сопряжённому ELM327");return;}status.setText("Проверка адаптера…");worker.execute(()->{try{String diag=adapterHandshake();String dp=send("ATDP");String text="Priora Diagnostic PRO 2.0 — ТЕСТ АДАПТЕРА\n"+new Date()+"\n"+diag+"\nПротокол: "+dp+"\nЕсли ELM отвечает, но ЭБУ молчит, проверяйте линию диагностики, питание ЭБУ и совместимость протокола.";report=text;runOnUiThread(()->{status.setText(adapterResponds(diag)?"Адаптер отвечает":"Адаптер не отвечает");show(text);});}catch(Exception e){runOnUiThread(()->status.setText("Ошибка проверки адаптера: "+e.getMessage()));}});}
     private String verifyEcuConnection() throws Exception {
       StringBuilder log=new StringBuilder();
       if(socket==null||!socket.isConnected()||in==null||out==null){
@@ -246,7 +253,7 @@ public class MainActivity extends Activity {
         try{BluetoothAdapter.getDefaultAdapter().cancelDiscovery();try{fresh=d.createRfcommSocketToServiceRecord(SPP);fresh.connect();}catch(Exception secureError){try{if(fresh!=null)fresh.close();}catch(Exception ignored){}fresh=d.createInsecureRfcommSocketToServiceRecord(SPP);fresh.connect();}socket=fresh;connectedDevice=d;in=fresh.getInputStream();out=fresh.getOutputStream();log.append("Bluetooth-соединение восстановлено автоматически.\n");}
         catch(Exception reconnectError){try{if(fresh!=null)fresh.close();}catch(Exception ignored){}return "Bluetooth-соединение с ELM327 разорвано. Автоматическое переподключение не удалось; переподключите адаптер и повторите диагностику.";}
       }
-      String at=send("AT");log.append("Проверка ELM327: ").append(at).append("\n");
+      String at=adapterHandshake();log.append(at).append("\n");
       if(!adapterResponds(at)){
         try{if(socket!=null)socket.close();}catch(Exception ignored){}
         BluetoothDevice d=connectedDevice;
@@ -255,8 +262,8 @@ public class MainActivity extends Activity {
         BluetoothSocket fresh=null;
         try{BluetoothAdapter.getDefaultAdapter().cancelDiscovery();try{fresh=d.createRfcommSocketToServiceRecord(SPP);fresh.connect();}catch(Exception secureError){try{if(fresh!=null)fresh.close();}catch(Exception ignored){}fresh=d.createInsecureRfcommSocketToServiceRecord(SPP);fresh.connect();}socket=fresh;connectedDevice=d;in=fresh.getInputStream();out=fresh.getOutputStream();}
         catch(Exception reconnectError){try{if(fresh!=null)fresh.close();}catch(Exception ignored){}return "Bluetooth-соединение с ELM327 потеряно. Автоматическое переподключение не удалось. Выключите и снова включите адаптер, затем нажмите «Подключиться к ELM327».";}
-        at=send("AT");log.append("После переподключения: ").append(at).append("\n");
-        if(!adapterResponds(at))return "Bluetooth-сокет открыт, но ELM327 не отвечает на команды AT. Проверьте питание и исправность адаптера.";
+        at=adapterHandshake();log.append("После переподключения: ").append(at).append("\n");
+        if(!adapterResponds(at))return "Bluetooth-сокет открыт, но ELM327 не отвечает на AT/ATI/ATZ/ATWS. Проверьте питание, контакт в разъёме и сам адаптер.";
       }
       String[] probes={"010C","0105","0101","03"};
       for(String p:probes){String a=send(p);log.append("Проверка ЭБУ ").append(p).append(": ").append(a).append("\n");if(hasEcuReply(a))return "Связь с ELM327 и ЭБУ подтверждена.\n"+log;}
@@ -269,11 +276,12 @@ public class MainActivity extends Activity {
       for(String c:commands.split("\n")){
         c=c.trim();if(c.isEmpty())continue;
         String answer="";
-        for(int attempt=0;attempt<3;attempt++){
+        for(int attempt=0;attempt<(c.startsWith("AT")?1:3);attempt++){
           ByteArrayOutputStream buf=new ByteArrayOutputStream();
           long started=System.currentTimeMillis(), lastByte=started;
           out.write((c+"\r").getBytes("US-ASCII"));out.flush();
-          while(System.currentTimeMillis()-started<8000){
+          long timeout=c.equals("ATZ")||c.equals("ATWS")?7000:(c.startsWith("AT")?3000:6500);
+          while(System.currentTimeMillis()-started<timeout){
             if(in.available()>0){
               int x=in.read();
               if(x=='>')break;
@@ -282,7 +290,7 @@ public class MainActivity extends Activity {
               String current=buf.toString("US-ASCII").toUpperCase(Locale.US).replace(" ","");
               boolean pending=current.matches("(?s).*7F[0-9A-F]{2}78.*");
               long idle=System.currentTimeMillis()-lastByte;
-              if(buf.size()>0 && idle>(pending?2200:900))break;
+              if(buf.size()>0 && idle>(pending?2200:(c.startsWith("AT")?550:900)))break;
               Thread.sleep(15);
             }
           }
