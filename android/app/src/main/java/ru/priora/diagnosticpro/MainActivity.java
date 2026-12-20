@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
     private static final UUID SPP=UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
     private BluetoothSocket socket; private InputStream in; private OutputStream out;
     private Spinner devices; private TextView status,result; private String report=""; private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private List<BluetoothDevice> paired=new ArrayList<>();
+    private List<BluetoothDevice> paired=new ArrayList<>(); private volatile boolean liveMonitoring=false;
     public void onCreate(Bundle b){super.onCreate(b);ui();if(Build.VERSION.SDK_INT>=31&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},10);refresh();}
     private TextView label(String s,int z){TextView t=new TextView(this);t.setText(s);t.setTextSize(z);t.setPadding(0,12,0,12);return t;}
     private void btn(LinearLayout l,String s,View.OnClickListener c){Button b=new Button(this);b.setText(s);b.setOnClickListener(c);l.addView(b);}
@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
       status=label("Статус: не подключено",16);l.addView(status);devices=new Spinner(this);l.addView(devices);btn(l,"Обновить Bluetooth",v->refresh());btn(l,"Подключиться к ELM327",v->connect());btn(l,"Автоопределение ЭБУ / протокола",v->identifyEcu());
       l.addView(label("ЕДИНАЯ ДИАГНОСТИКА",20));
       btn(l,"ПОЛНАЯ ДИАГНОСТИКА — ОДИН ОБЩИЙ ОТЧЁТ",v->runFullDiagnostic());
+      btn(l,"НАЧАТЬ / ОСТАНОВИТЬ МОНИТОРИНГ В ДВИЖЕНИИ",v->toggleLiveMonitoring());
       btn(l,"Скопировать весь отчёт",v->copyReport());l.addView(label("ОТЧЁТ / РАСШИФРОВКА",18));result=label("Подключитесь и запустите диагностику. Здесь появятся коды, описания и PID.",14);l.addView(result);
       l.addView(label("Примечание: это стандартная OBD-II диагностика двигателя. ABS, airbag, кузовные и другие блоки могут требовать фирменный протокол/оборудование; приложение не имитирует их результаты.",13));setContentView(sc);}
     private void refresh(){try{BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter();if(a==null){status.setText("Bluetooth недоступен");return;}if(Build.VERSION.SDK_INT>=31&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},10);return;}paired=new ArrayList<>(a.getBondedDevices());ArrayList<String> names=new ArrayList<>();for(BluetoothDevice d:paired)names.add((d.getName()==null?"ELM327":d.getName())+" / "+d.getAddress());if(names.isEmpty())names.add("Сопрягите ELM327 в настройках Bluetooth");devices.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,names));}catch(Exception e){status.setText("Не удалось прочитать Bluetooth устройства");}}
@@ -71,6 +72,39 @@ public class MainActivity extends Activity {
         String full="Priora Diagnostic PRO — ПОЛНЫЙ ОБЩИЙ ОТЧЁТ OBD-II\n"+new Date()+"\nАвтомобиль: LADA Priora 1.6 16V (конфигурация двигателя не подтверждена)\nПримечание: собраны стандартные OBD-II ответы; фирменные блоки и неподдерживаемые PID не доступны через каждый ELM327.\n\nСЫРЫЕ ДАННЫЕ:\n"+raw+"\n"+decoded+"\n\nПроверки 0100/0120/0140/0160 показывают поддерживаемые диапазоны PID. NO DATA/пустой ответ означает отсутствие ответа на конкретный запрос, а не доказанную поломку.";
         report=full;runOnUiThread(()->{status.setText("Полная диагностика завершена. Скопируй общий отчёт.");show(full);});
       }catch(Exception e){runOnUiThread(()->status.setText("Ошибка полной диагностики: проверьте соединение и зажигание."));}});
+    }
+    private void toggleLiveMonitoring(){
+      if(liveMonitoring){liveMonitoring=false;status.setText("Остановка мониторинга…");return;}
+      if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
+      liveMonitoring=true;
+      status.setText("Мониторинг запущен. Не управляйте телефоном во время движения.");
+      worker.execute(()->{
+        StringBuilder log=new StringBuilder();
+        int samples=0;
+        try{
+          log.append("Priora Diagnostic PRO — ЖУРНАЛ МОНИТОРИНГА ВО ВРЕМЯ ПОЕЗДКИ\n").append(new Date()).append("\n");
+          while(liveMonitoring && socket!=null && socket.isConnected()){
+            String stamp=new Date().toString();
+            String raw=send("010C\n010D\n0105\n0111\n0104\n0106\n0107\n0142");
+            String decoded=decode(raw);
+            log.append("\n--- Снимок ").append(++samples).append(" / ").append(stamp).append(" ---\n")
+               .append(raw).append(decoded).append("\n");
+            if(log.length()>45000) log.delete(0,log.length()-35000);
+            report=log.toString();
+            String shortStatus="Мониторинг: "+samples+" циклов. Последний опрос "+stamp+". Скопируй отчёт после остановки.";
+            runOnUiThread(()->{if(liveMonitoring)status.setText(shortStatus);});
+            if(!liveMonitoring)break;
+            Thread.sleep(1200);
+          }
+        }catch(Exception e){
+          log.append("\nМониторинг прерван: ").append(e.getClass().getSimpleName()).append(" — ").append(String.valueOf(e.getMessage()));
+          report=log.toString();
+        }finally{
+          liveMonitoring=false;
+          report=log.toString();
+          runOnUiThread(()->{status.setText("Мониторинг остановлен. Скопируй журнал и отправь его для анализа.");show(report);});
+        }
+      });
     }
     private void run(String cmds){if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}status.setText("Выполняется диагностика…");worker.execute(()->{try{String raw=send(cmds);String decoded=decode(raw);report="Priora Diagnostic PRO — отчёт OBD-II\n"+new Date()+"\n"+raw+"\n"+decoded+"\n";runOnUiThread(()->{status.setText("Диагностика завершена. Отчёт готов");show(report);});}catch(Exception e){runOnUiThread(()->status.setText("Ошибка обмена: проверьте соединение и включённое зажигание"));}});}
     private String send(String commands)throws Exception{
