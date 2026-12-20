@@ -25,11 +25,15 @@ public class MainActivity extends Activity {
     private TextView label(String s,int z){TextView t=new TextView(this);t.setText(s);t.setTextSize(z);t.setPadding(0,12,0,12);return t;}
     private void btn(LinearLayout l,String s,View.OnClickListener c){Button b=new Button(this);b.setText(s);b.setOnClickListener(c);l.addView(b);}
     private void ui(){ScrollView sc=new ScrollView(this);LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(24,24,24,24);sc.addView(l);
-      l.addView(label("Priora Diagnostic PRO 2.0",26));l.addView(label("Специализированная диагностика двигателя LADA Priora 1.6 16V. ELM327 Bluetooth • OBD-II • Live Data • DTC Expert.",16));
+      l.addView(label("Priora Diagnostic PRO 2.0",26));l.addView(label("Специализированная диагностика LADA Priora 1.6 8V. ELM327 Bluetooth • OBD-II • Live Data • DTC Expert.",16));
       status=label("Статус: не подключено",16);l.addView(status);devices=new Spinner(this);l.addView(devices);btn(l,"Обновить Bluetooth",v->refresh());btn(l,"Подключиться к ELM327",v->connect());btn(l,"Проверить адаптер и связь",v->checkAdapter());btn(l,"Автоопределение ЭБУ / протокола",v->identifyEcu());
       l.addView(label("PRIОRA PRO 2.0 — ДИАГНОСТИЧЕСКИЙ ЦЕНТР",20));
       btn(l,"ПОЛНАЯ ДИАГНОСТИКА — ОДИН ОБЩИЙ ОТЧЁТ",v->runFullDiagnostic());
       btn(l,"РАСШИРЕННЫЙ АНАЛИЗ ДАТЧИКОВ — 5 ЗАМЕРОВ",v->runAdvancedAnalysis());
+      btn(l,"СТОП-КАДР (FREEZE FRAME)",v->readFreezeFrame());
+      btn(l,"ГОТОВНОСТЬ ЭКОЛОГИЧЕСКИХ МОНИТОРОВ",v->readReadiness());
+      btn(l,"ИНФОРМАЦИЯ ОБ АВТОМОБИЛЕ / VIN",v->readVehicleInfo());
+      btn(l,"ОЧИСТИТЬ ОШИБКИ ЭБУ (MODE 04)",v->confirmClearCodes());
       btn(l,"НАЧАТЬ / ОСТАНОВИТЬ МОНИТОРИНГ В ДВИЖЕНИИ",v->toggleLiveMonitoring());
       btn(l,"Скопировать весь отчёт",v->copyReport());l.addView(label("ОТЧЁТ / РАСШИФРОВКА",18));result=label("Подключитесь и запустите диагностику. Здесь появятся коды, описания и PID.",14);l.addView(result);
       l.addView(label("Примечание: это стандартная OBD-II диагностика двигателя. ABS, airbag, кузовные и другие блоки могут требовать фирменный протокол/оборудование; приложение не имитирует их результаты.",13));setContentView(sc);}
@@ -146,7 +150,7 @@ public class MainActivity extends Activity {
         String commands="ATDP\n0100\n0120\n0140\n0160\n0101\n03\n07\n0A\n0104\n0105\n0106\n0107\n0108\n0109\n010B\n010C\n010D\n010E\n010F\n0110\n0111\n0114\n0115\n011C\n012F\n0142\n0146\n015C\n0202\n0205\n020C\n020D\n020F\n020B\n0600\n0601\n0602\n0902\n0904\n0906";
         String raw=send(commands);
         String decoded=decode(raw);
-        String full="Priora Diagnostic PRO — ПОЛНЫЙ ОБЩИЙ ОТЧЁТ OBD-II\n"+new Date()+"\nАвтомобиль: LADA Priora 1.6 16V (конфигурация двигателя не подтверждена)\nПримечание: собраны стандартные OBD-II ответы; фирменные блоки и неподдерживаемые PID не доступны через каждый ELM327.\n\nСЫРЫЕ ДАННЫЕ:\n"+raw+"\n"+decoded+"\n\nПроверки 0100/0120/0140/0160 показывают поддерживаемые диапазоны PID. NO DATA/пустой ответ означает отсутствие ответа на конкретный запрос, а не доказанную поломку.";
+        String full="Priora Diagnostic PRO — ПОЛНЫЙ ОБЩИЙ ОТЧЁТ OBD-II\n"+new Date()+"\nАвтомобиль: LADA Priora 1.6 8V (по данным владельца; ЭБУ и прошивка требуют идентификации)\nПримечание: собраны стандартные OBD-II ответы; фирменные блоки и неподдерживаемые PID не доступны через каждый ELM327.\n\nСЫРЫЕ ДАННЫЕ:\n"+raw+"\n"+decoded+"\n\nПроверки 0100/0120/0140/0160 показывают поддерживаемые диапазоны PID. NO DATA/пустой ответ означает отсутствие ответа на конкретный запрос, а не доказанную поломку.";
         report=full;runOnUiThread(()->{status.setText("Полная диагностика завершена. Скопируй общий отчёт.");show(full);});
       }catch(Exception e){runOnUiThread(()->status.setText("Ошибка полной диагностики: проверьте соединение и зажигание."));}});
     }
@@ -232,6 +236,64 @@ public class MainActivity extends Activity {
           runOnUiThread(()->{status.setText("Мониторинг остановлен. Скопируй журнал и отправь его для анализа.");show(report);});
         }
       });
+    }
+    private void readFreezeFrame(){
+      if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
+      status.setText("Чтение стоп-кадра…");
+      worker.execute(()->{try{
+        String problem=verifyEcuConnection();
+        if(!problem.isEmpty()){report="Стоп-кадр не прочитан: "+problem;runOnUiThread(()->{status.setText("Нет связи с ЭБУ");show(report);});return;}
+        String raw=send("0200\\n0202\\n0204\\n0205\\n0206\\n0207\\n020B\\n020C\\n020D\\n020F\\n0210\\n0211");
+        String text="Priora Diagnostic PRO — СТОП-КАДР (MODE 02)\\n"+new Date()+"\\n"+
+          "Стоп-кадр — сохранённый набор параметров в момент регистрации определённой эмиссионной ошибки. Он доступен только если ЭБУ поддерживает Mode 02 и сохранил кадр.\\n"+
+          "СЫРЫЕ ОТВЕТЫ:\\n"+raw+"\\n"+decode(raw)+"\\n"+
+          "Если получено NO DATA, это означает отсутствие доступного ответа, а не неисправность датчика.";
+        report=text;runOnUiThread(()->{status.setText("Чтение стоп-кадра завершено");show(text);});
+      }catch(Exception e){runOnUiThread(()->status.setText("Ошибка чтения стоп-кадра: "+e.getMessage()));}});
+    }
+    private void readReadiness(){
+      if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
+      status.setText("Проверка готовности OBD-мониторов…");
+      worker.execute(()->{try{
+        String problem=verifyEcuConnection();
+        if(!problem.isEmpty()){report="Мониторы не прочитаны: "+problem;runOnUiThread(()->{status.setText("Нет связи с ЭБУ");show(report);});return;}
+        String raw=send("0101\\n0100\\n0120\\n0140\\n0160\\n011C\\n0600\\n0601\\n0602");
+        String text="Priora Diagnostic PRO — ГОТОВНОСТЬ МОНИТОРОВ OBD-II\\n"+new Date()+"\\n"+
+          "Запросы включают статус MIL/DTC, карты поддерживаемых PID, тип стандарта OBD и Mode 06 (результаты встроенных тестов, если доступны).\\n"+
+          "СЫРЫЕ ОТВЕТЫ:\\n"+raw+"\\n"+decode(raw)+"\\n"+
+          "Статус NOT READY после сброса ошибок или отключения аккумулятора может быть нормальным до завершения ездового цикла. Не проходите тесты во время движения с телефоном в руках.";
+        report=text;runOnUiThread(()->{status.setText("Проверка мониторов завершена");show(text);});
+      }catch(Exception e){runOnUiThread(()->status.setText("Ошибка проверки мониторов: "+e.getMessage()));}});
+    }
+    private void readVehicleInfo(){
+      if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
+      status.setText("Чтение идентификаторов автомобиля…");
+      worker.execute(()->{try{
+        String problem=verifyEcuConnection();
+        if(!problem.isEmpty()){report="Идентификаторы не прочитаны: "+problem;runOnUiThread(()->{status.setText("Нет связи с ЭБУ");show(report);});return;}
+        String raw=send("0900\\n0902\\n0904\\n0906\\nATDP");
+        String text="Priora Diagnostic PRO — ИДЕНТИФИКАЦИЯ\\n"+new Date()+"\\n"+
+          "VIN: "+(decodeVin(raw).isEmpty()?"ЭБУ не предоставил VIN":decodeVin(raw))+"\\n"+
+          "Калибровочный ID и CVN могут отсутствовать в конкретной прошивке. Они не заменяют маркировку контроллера.\\n"+
+          "Протокол: "+extractCommand(raw,"ATDP")+"\\nСЫРЫЕ ОТВЕТЫ:\\n"+raw;
+        report=text;runOnUiThread(()->{status.setText("Чтение идентификаторов завершено");show(text);});
+      }catch(Exception e){runOnUiThread(()->status.setText("Ошибка идентификации: "+e.getMessage()));}});
+    }
+    private void confirmClearCodes(){
+      if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
+      new AlertDialog.Builder(this).setTitle("Очистить ошибки ЭБУ?")
+        .setMessage("Команда Mode 04 удаляет сохранённые эмиссионные DTC и стоп-кадр, а также может сбросить готовность мониторов. Сначала сохраните отчёт. Очистка не устраняет причину неисправности. Продолжить?")
+        .setNegativeButton("Отмена",(d,w)->d.dismiss())
+        .setPositiveButton("Очистить",(d,w)->{status.setText("Отправка команды очистки…");worker.execute(()->{try{
+          String problem=verifyEcuConnection();
+          if(!problem.isEmpty()){report="Очистка отменена: "+problem;runOnUiThread(()->{status.setText("Нет связи с ЭБУ; ничего не очищено");show(report);});return;}
+          String raw=send("04");
+          String text="Priora Diagnostic PRO — КОМАНДА ОЧИСТКИ DTC (MODE 04)\\n"+new Date()+"\\n"+raw+"\\n"+
+            (raw.toUpperCase(Locale.US).contains("44")?"ЭБУ вернул положительный ответ на команду очистки. Повторно прочитайте ошибки и проверьте готовность мониторов.":"Положительный ответ ЭБУ не подтверждён. Не считайте ошибки очищенными.")+"\\n"+
+            "Очистка не ремонтирует неисправность; активные ошибки могут появиться снова.";
+          report=text;runOnUiThread(()->{status.setText("Команда очистки обработана");show(text);});
+        }catch(Exception e){runOnUiThread(()->status.setText("Ошибка команды очистки: "+e.getMessage()));}});})
+        .show();
     }
     private void run(String cmds){if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}status.setText("Выполняется диагностика…");worker.execute(()->{try{String raw=send(cmds);String decoded=decode(raw);report="Priora Diagnostic PRO — отчёт OBD-II\n"+new Date()+"\n"+raw+"\n"+decoded+"\n";runOnUiThread(()->{status.setText("Диагностика завершена. Отчёт готов");show(report);});}catch(Exception e){runOnUiThread(()->status.setText("Ошибка обмена: проверьте соединение и включённое зажигание"));}});}
     private boolean adapterResponds(String raw){if(raw==null)return false;String u=raw.toUpperCase(Locale.US);return u.contains("-> OK")||u.contains("ELM327")||u.contains("ELM329")||u.contains("OBDII")||u.contains("OBD II")||u.contains("V1.")||u.contains("SEARCHING")||u.contains("AUTO,")||u.contains("ISO ");}
