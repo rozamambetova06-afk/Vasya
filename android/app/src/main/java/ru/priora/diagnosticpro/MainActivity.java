@@ -28,7 +28,12 @@ public class MainActivity extends Activity {
       l.addView(label("Priora Diagnostic PRO",26));l.addView(label("Диагностика двигателя LADA Priora через ELM327 Bluetooth. Включите зажигание и подключитесь к сопряжённому адаптеру.",16));
       status=label("Статус: не подключено",16);l.addView(status);devices=new Spinner(this);l.addView(devices);btn(l,"Обновить Bluetooth",v->refresh());btn(l,"Подключиться к ELM327",v->connect());btn(l,"Автоопределение ЭБУ / протокола",v->identifyEcu());
       l.addView(label("БЫСТРАЯ ДИАГНОСТИКА",20));btn(l,"Проверить связь с ЭБУ",v->run("ATI\nAT@1\n0100"));
-      btn(l,"Проверить все ошибки двигателя (сохранённые + ожидающие)",v->run("03\n07"));
+      btn(l,"Все ошибки: сохранённые + ожидающие",v->run("03\n07"));
+      btn(l,"Расширенные параметры двигателя",v->run("0105\n010C\n010D\n0111\n0104\n010F\n0110\n010B\n0106\n0107\n0108\n0109\n010E\n0114\n012F\n0142\n0146\n015C"));
+      btn(l,"Стоп-кадр неисправности (Freeze Frame)",v->run("0202\n0205\n020C\n020D\n020F\n020B"));
+      btn(l,"Мониторы готовности и поддерживаемые PID",v->run("0101\n0100\n0120\n0140"));
+      btn(l,"Идентификация автомобиля (VIN / калибровка)",v->run("0902\n0904\n0906"));
+      btn(l,"Тесты бортового мониторинга (Mode 06)",v->run("0600\n0601\n0602\n0603"));
       btn(l,"Текущие параметры двигателя (Live Data)",v->run("0105\n010C\n010D\n0111\n0104\n010F\n0110"));
       btn(l,"Стереть ошибки двигателя",v->new AlertDialog.Builder(this).setTitle("Очистить коды?").setMessage("Сначала сохраните отчёт. Команда очистит стандартные OBD ошибки и может сбросить readiness-мониторы.").setNegativeButton("Отмена",null).setPositiveButton("Очистить",(d,w)->run("04")).show());
       btn(l,"Скопировать весь отчёт",v->copyReport());l.addView(label("ОТЧЁТ / РАСШИФРОВКА",18));result=label("Подключитесь и запустите диагностику. Здесь появятся коды, описания и PID.",14);l.addView(result);
@@ -65,12 +70,80 @@ public class MainActivity extends Activity {
     private boolean hasEcuReply(String s){String h=s.toUpperCase(Locale.US).replaceAll("[^0-9A-F]","");return h.contains("4100")||h.contains("NO DATA")==false && h.matches(".*41[0-9A-F]{2}.*");}
     private void run(String cmds){if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}status.setText("Выполняется диагностика…");worker.execute(()->{try{String raw=send(cmds);String decoded=decode(raw);report="Priora Diagnostic PRO — отчёт OBD-II\n"+new Date()+"\n"+raw+"\n"+decoded+"\n";runOnUiThread(()->{status.setText("Диагностика завершена. Отчёт готов");show(report);});}catch(Exception e){runOnUiThread(()->status.setText("Ошибка обмена: проверьте соединение и включённое зажигание"));}});}
     private String send(String commands)throws Exception{StringBuilder all=new StringBuilder();for(String c:commands.split("\n")){c=c.trim();if(c.isEmpty())continue;out.write((c+"\r").getBytes("US-ASCII"));out.flush();ByteArrayOutputStream buf=new ByteArrayOutputStream();long end=System.currentTimeMillis()+4000;while(System.currentTimeMillis()<end){if(in.available()>0){int x=in.read();if(x=='>')break;if(x>=0)buf.write(x);}else Thread.sleep(25);}all.append(c).append(" -> ").append(buf.toString("US-ASCII").trim()).append("\n");}return all.toString();}
-    private String decode(String raw){StringBuilder b=new StringBuilder("РАСШИФРОВКА:\\n");String clean=raw.replaceAll("[^0-9A-Fa-f]"," ").toUpperCase(Locale.US);String[] lines=raw.split("\n");boolean dtc=false;for(String line:lines){String hex=line.replaceAll("[^0-9A-Fa-f]","").toUpperCase(Locale.US);if(hex.startsWith("43")||hex.startsWith("47")){dtc=true;String data=hex.substring(2);for(int i=0;i+4<=data.length();i+=4){String code=data.substring(i,i+4);if(code.equals("0000"))continue;String name=dtcName(code);b.append((hex.startsWith("47")?"Ожидающая":"Сохранённая")+" ошибка "+formatDtc(code)+" — "+name+"\n");}}}
-      if(!dtc)b.append("В ответах 03/07 коды ошибок не обнаружены либо ЭБУ не вернул данные. Проверьте сырой ответ ниже.\\n");
-      try{String h=raw.replaceAll("[^0-9A-Fa-f]","").toUpperCase(Locale.US);int i=h.indexOf("4105");if(i>=0&&h.length()>=i+6)b.append("Температура ОЖ: ").append(Integer.parseInt(h.substring(i+4,i+6),16)-40).append(" °C\\n");i=h.indexOf("410C");if(i>=0&&h.length()>=i+8)b.append("Обороты: ").append(Integer.parseInt(h.substring(i+4,i+8),16)/4).append(" об/мин\\n");i=h.indexOf("410D");if(i>=0&&h.length()>=i+6)b.append("Скорость: ").append(Integer.parseInt(h.substring(i+4,i+6),16)).append(" км/ч\\n");i=h.indexOf("4111");if(i>=0&&h.length()>=i+6)b.append("Дроссель: ").append(Integer.parseInt(h.substring(i+4,i+6),16)*100/255).append("%\\n");}catch(Exception ignored){}
-      b.append("\\nСырой ответ адаптера сохранён для проверки. NO DATA/неподдерживаемые PID не означают неисправность.");return b.toString();}
+    private String decode(String raw){
+      StringBuilder b=new StringBuilder("РАСШИФРОВКА:\\n");
+      boolean anyStored=false, anyPending=false, gotDtcResponse=false;
+      for(String line:raw.split("\\n")){
+        String[] parts=line.split("->",2); if(parts.length<2) continue;
+        String cmd=parts[0].trim(); String hex=parts[1].replaceAll("[^0-9A-Fa-f]","").toUpperCase(Locale.US);
+        if(cmd.equals("03")||cmd.equals("07")){
+          String prefix=cmd.equals("03")?"43":"47"; int p=hex.indexOf(prefix); if(p<0) continue;
+          gotDtcResponse=true; String data=hex.substring(p+2);
+          for(int i=0;i+4<=data.length();i+=4){
+            String code=data.substring(i,i+4); if(code.equals("0000")) continue;
+            String full=formatDtc(code); if(cmd.equals("03")) anyStored=true; else anyPending=true;
+            b.append(cmd.equals("03")?"Сохранённая":"Ожидающая").append(" ошибка ").append(full).append(" — ").append(dtcName(code)).append("\\n");
+            b.append("Проверить: ").append(dtcAdvice(full)).append("\\n");
+          }
+        }
+      }
+      if(!anyStored&&!anyPending){
+        if(gotDtcResponse)b.append("В ответах Mode 03/07 коды не обнаружены. Это не исключает перемежающуюся неисправность или ошибки в других блоках.\\n");
+        else b.append("Нет распознаваемого ответа ЭБУ на чтение ошибок.\\n");
+      }
+      for(String line:raw.split("\\n")){
+        String[] parts=line.split("->",2); if(parts.length<2) continue;
+        String cmd=parts[0].trim(); String h=parts[1].replaceAll("[^0-9A-Fa-f]","").toUpperCase(Locale.US);
+        try{
+          if(cmd.length()==4 && cmd.startsWith("01") && h.length()>=6 && h.startsWith("41")){
+            String pid=cmd.substring(2); int A=Integer.parseInt(h.substring(4,6),16);
+            int B=h.length()>=8?Integer.parseInt(h.substring(6,8),16):0;
+            switch(pid){
+              case "04": b.append("Расчётная нагрузка: ").append(String.format(Locale.US,"%.1f",A*100.0/255)).append("%\\n"); break;
+              case "05": b.append("Температура ОЖ: ").append(A-40).append(" °C\\n"); break;
+              case "06": b.append("Краткосрочная коррекция топлива B1: ").append(String.format(Locale.US,"%+.1f",(A-128)*100.0/128)).append("%\\n"); break;
+              case "07": b.append("Долгосрочная коррекция топлива B1: ").append(String.format(Locale.US,"%+.1f",(A-128)*100.0/128)).append("%\\n"); break;
+              case "08": b.append("Краткосрочная коррекция топлива B2: ").append(String.format(Locale.US,"%+.1f",(A-128)*100.0/128)).append("%\\n"); break;
+              case "09": b.append("Долгосрочная коррекция топлива B2: ").append(String.format(Locale.US,"%+.1f",(A-128)*100.0/128)).append("%\\n"); break;
+              case "0B": b.append("Давление во впуске MAP: ").append(A).append(" кПа\\n"); break;
+              case "0C": b.append("Обороты двигателя: ").append((A*256+B)/4).append(" об/мин\\n"); break;
+              case "0D": b.append("Скорость: ").append(A).append(" км/ч\\n"); break;
+              case "0E": b.append("Угол опережения зажигания: ").append(String.format(Locale.US,"%.1f",A/2.0-64)).append("°\\n"); break;
+              case "0F": b.append("Температура воздуха на впуске: ").append(A-40).append(" °C\\n"); break;
+              case "10": b.append("Расход воздуха MAF: ").append(String.format(Locale.US,"%.2f",(A*256+B)/100.0)).append(" г/с\\n"); break;
+              case "11": b.append("Положение дросселя: ").append(String.format(Locale.US,"%.1f",A*100.0/255)).append("%\\n"); break;
+              case "2F": b.append("Уровень топлива: ").append(String.format(Locale.US,"%.1f",A*100.0/255)).append("%\\n"); break;
+              case "42": b.append("Напряжение ЭБУ: ").append(String.format(Locale.US,"%.2f",(A*256+B)/1000.0)).append(" В\\n"); break;
+              case "46": b.append("Температура окружающего воздуха: ").append(A-40).append(" °C\\n"); break;
+              case "5C": b.append("Температура масла: ").append(A-40).append(" °C\\n"); break;
+            }
+          }
+          if(cmd.equals("0101")&&h.startsWith("41")&&h.length()>=6){
+            int A=Integer.parseInt(h.substring(4,6),16);
+            b.append("MIL/Check Engine: ").append((A&0x80)!=0?"включён":"выключен").append("; счётчик DTC: ").append(A&0x7F).append("\\n");
+          }
+          if(cmd.equals("0902")&&h.contains("4902")){String vin=decodeVin(h);if(!vin.isEmpty())b.append("VIN: ").append(vin).append("\\n");}
+        }catch(Exception ignored){}
+        if(h.contains("NO DATA")) b.append(cmd).append(": нет ответа / PID не поддерживается.\\n");
+      }
+      b.append("\\nНе каждый ЭБУ поддерживает все PID и режимы. Сырой ответ сохранён; NO DATA не означает неисправность.");
+      return b.toString();
+    }
+    private String decodeVin(String hex){
+      try{int p=hex.indexOf("4902");if(p<0)return "";String d=hex.substring(p+4);StringBuilder out=new StringBuilder();
+        for(int i=0;i+2<=d.length();i+=2){int v=Integer.parseInt(d.substring(i,i+2),16);if(v>=32&&v<=126)out.append((char)v);}
+        String v=out.toString().replaceAll("[^A-HJ-NPR-Z0-9]","");return v.length()>=17?v.substring(0,17):"";
+      }catch(Exception e){return "";}
+    }
+    private String dtcAdvice(String code){
+      if(code.equals("P0336"))return "проверить разъём и жгут датчика коленвала, крепление/зазор, задающий диск и сигнал осциллографом; код не доказывает поломку самого датчика.";
+      if(code.equals("P0507"))return "проверить подсос воздуха, дроссельный узел, регулятор холостого хода (если установлен) и фактические обороты.";
+      if(code.startsWith("P030"))return "проверить свечи, катушки/модуль, провода (если установлены), форсунки и компрессию.";
+      if(code.equals("P0171")||code.equals("P0172"))return "сопоставить топливные коррекции, давление топлива, подсос воздуха и данные MAF/MAP.";
+      return "сверить стоп-кадр, текущие параметры и проводку соответствующей цепи; код задаёт направление проверки, а не указывает однозначно на деталь.";
+    }
     private String formatDtc(String x){int a=Integer.parseInt(x.substring(0,1),16);char[] p={'P','C','B','U'};String prefix=""+p[a>>2];int n=((a&3)<<2)|Integer.parseInt(x.substring(1,2),16);return prefix+n+x.substring(2);}
-    private String dtcName(String x){String code=formatDtc(x);Map<String,String> m=new HashMap<>();m.put("P0100","Неисправность цепи измерения расхода воздуха (MAF)");m.put("P0101","Диапазон/характеристика сигнала MAF");m.put("P0115","Неисправность цепи датчика температуры ОЖ");m.put("P0116","Диапазон/характеристика датчика температуры ОЖ");m.put("P0120","Неисправность цепи датчика положения дросселя");m.put("P0130","Неисправность цепи кислородного датчика");m.put("P0171","Слишком бедная смесь");m.put("P0172","Слишком богатая смесь");m.put("P0300","Случайные/множественные пропуски воспламенения");m.put("P0301","Пропуски воспламенения в цилиндре 1");m.put("P0302","Пропуски воспламенения в цилиндре 2");m.put("P0303","Пропуски воспламенения в цилиндре 3");m.put("P0304","Пропуски воспламенения в цилиндре 4");m.put("P0325","Неисправность цепи датчика детонации");m.put("P0340","Неисправность цепи датчика положения распредвала");m.put("P0420","Низкая эффективность каталитического нейтрализатора");m.put("P0443","Неисправность цепи клапана продувки адсорбера");m.put("P0500","Неисправность сигнала скорости автомобиля");m.put("P0505","Неисправность системы регулирования холостого хода");m.put("P0601","Ошибка контрольной суммы памяти ЭБУ");m.put("P0700","Запрос системы управления трансмиссией");return m.containsKey(code)?m.get(code):"Стандартный код OBD-II; точное описание зависит от производителя и версии ЭБУ";}
+    private String dtcName(String x){String code=formatDtc(x);Map<String,String> m=new HashMap<>();m.put("P0100","Неисправность цепи измерения расхода воздуха (MAF)");m.put("P0101","Диапазон/характеристика сигнала MAF");m.put("P0115","Неисправность цепи датчика температуры ОЖ");m.put("P0116","Диапазон/характеристика датчика температуры ОЖ");m.put("P0120","Неисправность цепи датчика положения дросселя");m.put("P0130","Неисправность цепи кислородного датчика");m.put("P0171","Слишком бедная смесь");m.put("P0172","Слишком богатая смесь");m.put("P0300","Случайные/множественные пропуски воспламенения");m.put("P0301","Пропуски воспламенения в цилиндре 1");m.put("P0302","Пропуски воспламенения в цилиндре 2");m.put("P0303","Пропуски воспламенения в цилиндре 3");m.put("P0304","Пропуски воспламенения в цилиндре 4");m.put("P0325","Неисправность цепи датчика детонации");m.put("P0336","Датчик коленвала: диапазон/характеристика сигнала вне нормы");m.put("P0340","Неисправность цепи датчика положения распредвала");m.put("P0420","Низкая эффективность каталитического нейтрализатора");m.put("P0443","Неисправность цепи клапана продувки адсорбера");m.put("P0500","Неисправность сигнала скорости автомобиля");m.put("P0507","Обороты холостого хода выше ожидаемых");m.put("P0505","Неисправность системы регулирования холостого хода");m.put("P0601","Ошибка контрольной суммы памяти ЭБУ");m.put("P0700","Запрос системы управления трансмиссией");return m.containsKey(code)?m.get(code):"Стандартный код OBD-II; точное описание зависит от производителя и версии ЭБУ";}
     private void show(String s){result.setText(s);}
     private void copyReport(){if(report.trim().isEmpty())report="Отчёт ещё не сформирован. Подключитесь и нажмите «Проверить все ошибки» или «Live Data».";ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("Priora OBD report",report));Toast.makeText(this,"Отчёт скопирован. Можно вставить в чат.",Toast.LENGTH_LONG).show();}
     protected void onDestroy(){super.onDestroy();worker.shutdownNow();try{if(socket!=null)socket.close();}catch(Exception ignored){}}
