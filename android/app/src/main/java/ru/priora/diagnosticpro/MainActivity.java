@@ -182,33 +182,29 @@ public class MainActivity extends Activity {
             }
             String stamp=new Date().toString();
             StringBuilder cycle=new StringBuilder();
-            String ping=send("AT");
-            boolean elmOk=elmResponds(ping);
-            cycle.append("Проверка адаптера: ").append(ping).append("\n");
-            if(!elmOk){
-              Thread.sleep(1000);
-              String retry=send("AT");
-              cycle.append("Повторная проверка ELM327: ").append(retry).append("\n");
-              elmOk=elmResponds(retry);
+            // Do not use bare AT as a liveness test: many ELM327 clones return "?" to it.
+            // First ask the ECU for RPM; this is the meaningful end-to-end check.
+            String rpm=send("010C");
+            cycle.append("Проверка ответа ЭБУ (010C): ").append(rpm).append("\\n");
+            if(!positivePid(rpm,"0C")){
+              // Only on a failed ECU request, identify the adapter with ATI.
+              String identity=send("ATI");
+              boolean elmOk=adapterResponds(identity);
+              cycle.append("Проверка адаптера (ATI): ").append(identity).append("\\n");
               if(!elmOk){
-                cycle.append("СОСТОЯНИЕ: Bluetooth-сокет открыт, но ELM327 не отвечает на AT. ЭБУ не опрашивался.\n");
-                log.append("\n--- Цикл ").append(++samples).append(" / ").append(stamp).append(" ---\n").append(cycle);
+                cycle.append("СОСТОЯНИЕ: Bluetooth-сокет открыт, но ответ ELM327 не подтверждён командой ATI. ЭБУ не опрашивался повторно.\\n");
+                log.append("\\n--- Цикл ").append(++samples).append(" / ").append(stamp).append(" ---\\n").append(cycle);
                 report=log.toString();
                 final int count=samples;
-                runOnUiThread(()->{if(liveMonitoring)status.setText("Мониторинг: "+count+" циклов. Нет ответа ELM327.");});
+                runOnUiThread(()->{if(liveMonitoring)status.setText("Мониторинг: "+count+" циклов. Нет подтверждённого ответа адаптера.");});
                 Thread.sleep(5000);
                 continue;
               }
-            }
-            String rpm=send("010C");
-            cycle.append("Проверка ответа ЭБУ (010C): ").append(rpm).append("\n");
-            if(!positivePid(rpm,"0C")){
               failedEcu++;
-              cycle.append("Повторная настройка подтверждённого ранее протокола KWP FAST (ATSP5)…\n");
-              cycle.append(send("ATSP5"));
-              Thread.sleep(500);
+              cycle.append("ELM327 отвечает; повторяем запрос ЭБУ без принудительной смены протокола.\\n");
+              Thread.sleep(350);
               rpm=send("010C");
-              cycle.append("Повторный запрос 010C: ").append(rpm).append("\n");
+              cycle.append("Повторный запрос 010C: ").append(rpm).append("\\n");
             }else failedEcu=0;
             if(positivePid(rpm,"0C")){
               String rest=send("010D\n0105\n0111\n0104\n0106\n0107\n0142");
