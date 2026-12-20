@@ -71,9 +71,9 @@ public class MainActivity extends Activity {
     private void run(String cmds){if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}status.setText("Выполняется диагностика…");worker.execute(()->{try{String raw=send(cmds);String decoded=decode(raw);report="Priora Diagnostic PRO — отчёт OBD-II\n"+new Date()+"\n"+raw+"\n"+decoded+"\n";runOnUiThread(()->{status.setText("Диагностика завершена. Отчёт готов");show(report);});}catch(Exception e){runOnUiThread(()->status.setText("Ошибка обмена: проверьте соединение и включённое зажигание"));}});}
     private String send(String commands)throws Exception{StringBuilder all=new StringBuilder();for(String c:commands.split("\n")){c=c.trim();if(c.isEmpty())continue;out.write((c+"\r").getBytes("US-ASCII"));out.flush();ByteArrayOutputStream buf=new ByteArrayOutputStream();long end=System.currentTimeMillis()+4000;while(System.currentTimeMillis()<end){if(in.available()>0){int x=in.read();if(x=='>')break;if(x>=0)buf.write(x);}else Thread.sleep(25);}all.append(c).append(" -> ").append(buf.toString("US-ASCII").trim()).append("\n");}return all.toString();}
     private String decode(String raw){
-      StringBuilder b=new StringBuilder("РАСШИФРОВКА:\\n");
+      StringBuilder b=new StringBuilder("РАСШИФРОВКА:\n");
       boolean anyStored=false, anyPending=false, gotDtcResponse=false;
-      for(String line:raw.split("\\n")){
+      for(String line:raw.split("\n")){
         String[] parts=line.split("->",2); if(parts.length<2) continue;
         String cmd=parts[0].trim(); String hex=parts[1].replaceAll("[^0-9A-Fa-f]","").toUpperCase(Locale.US);
         if(cmd.equals("03")||cmd.equals("07")){
@@ -82,16 +82,16 @@ public class MainActivity extends Activity {
           for(int i=0;i+4<=data.length();i+=4){
             String code=data.substring(i,i+4); if(code.equals("0000")) continue;
             String full=formatDtc(code); if(cmd.equals("03")) anyStored=true; else anyPending=true;
-            b.append(cmd.equals("03")?"Сохранённая":"Ожидающая").append(" ошибка ").append(full).append(" — ").append(dtcName(code)).append("\\n");
-            b.append("Проверить: ").append(dtcAdvice(full)).append("\\n");
+            b.append(cmd.equals("03")?"Сохранённая":"Ожидающая").append(" ошибка ").append(full).append(" — ").append(dtcName(code)).append("\n");
+            b.append("Проверить: ").append(dtcAdvice(full)).append("\n");
           }
         }
       }
       if(!anyStored&&!anyPending){
-        if(gotDtcResponse)b.append("В ответах Mode 03/07 коды не обнаружены. Это не исключает перемежающуюся неисправность или ошибки в других блоках.\\n");
-        else b.append("Нет распознаваемого ответа ЭБУ на чтение ошибок.\\n");
+        if(gotDtcResponse)b.append("В ответах Mode 03/07 коды не обнаружены. Это не исключает перемежающуюся неисправность или ошибки в других блоках.\n");
+        else b.append("Нет распознаваемого ответа ЭБУ на чтение ошибок.\n");
       }
-      for(String line:raw.split("\\n")){
+      for(String line:raw.split("\n")){
         String[] parts=line.split("->",2); if(parts.length<2) continue;
         String cmd=parts[0].trim(); String h=parts[1].replaceAll("[^0-9A-Fa-f]","").toUpperCase(Locale.US);
         try{
@@ -99,34 +99,34 @@ public class MainActivity extends Activity {
             String pid=cmd.substring(2); int A=Integer.parseInt(h.substring(4,6),16);
             int B=h.length()>=8?Integer.parseInt(h.substring(6,8),16):0;
             switch(pid){
-              case "04": b.append("Расчётная нагрузка: ").append(String.format(Locale.US,"%.1f",A*100.0/255)).append("%\\n"); break;
-              case "05": b.append("Температура ОЖ: ").append(A-40).append(" °C\\n"); break;
-              case "06": b.append("Краткосрочная коррекция топлива B1: ").append(String.format(Locale.US,"%+.1f",(A-128)*100.0/128)).append("%\\n"); break;
-              case "07": b.append("Долгосрочная коррекция топлива B1: ").append(String.format(Locale.US,"%+.1f",(A-128)*100.0/128)).append("%\\n"); break;
-              case "08": b.append("Краткосрочная коррекция топлива B2: ").append(String.format(Locale.US,"%+.1f",(A-128)*100.0/128)).append("%\\n"); break;
-              case "09": b.append("Долгосрочная коррекция топлива B2: ").append(String.format(Locale.US,"%+.1f",(A-128)*100.0/128)).append("%\\n"); break;
-              case "0B": b.append("Давление во впуске MAP: ").append(A).append(" кПа\\n"); break;
-              case "0C": b.append("Обороты двигателя: ").append((A*256+B)/4).append(" об/мин\\n"); break;
-              case "0D": b.append("Скорость: ").append(A).append(" км/ч\\n"); break;
-              case "0E": b.append("Угол опережения зажигания: ").append(String.format(Locale.US,"%.1f",A/2.0-64)).append("°\\n"); break;
-              case "0F": b.append("Температура воздуха на впуске: ").append(A-40).append(" °C\\n"); break;
-              case "10": b.append("Расход воздуха MAF: ").append(String.format(Locale.US,"%.2f",(A*256+B)/100.0)).append(" г/с\\n"); break;
-              case "11": b.append("Положение дросселя: ").append(String.format(Locale.US,"%.1f",A*100.0/255)).append("%\\n"); break;
-              case "2F": b.append("Уровень топлива: ").append(String.format(Locale.US,"%.1f",A*100.0/255)).append("%\\n"); break;
-              case "42": b.append("Напряжение ЭБУ: ").append(String.format(Locale.US,"%.2f",(A*256+B)/1000.0)).append(" В\\n"); break;
-              case "46": b.append("Температура окружающего воздуха: ").append(A-40).append(" °C\\n"); break;
-              case "5C": b.append("Температура масла: ").append(A-40).append(" °C\\n"); break;
+              case "04": b.append("Расчётная нагрузка: ").append(String.format(Locale.US,"%.1f",A*100.0/255)).append("%\n"); break;
+              case "05": b.append("Температура ОЖ: ").append(A-40).append(" °C\n"); break;
+              case "06": b.append("Краткосрочная коррекция топлива B1: ").append(String.format(Locale.US,"%+.1f",(A-128)*100.0/128)).append("%\n"); break;
+              case "07": b.append("Долгосрочная коррекция топлива B1: ").append(String.format(Locale.US,"%+.1f",(A-128)*100.0/128)).append("%\n"); break;
+              case "08": b.append("Краткосрочная коррекция топлива B2: ").append(String.format(Locale.US,"%+.1f",(A-128)*100.0/128)).append("%\n"); break;
+              case "09": b.append("Долгосрочная коррекция топлива B2: ").append(String.format(Locale.US,"%+.1f",(A-128)*100.0/128)).append("%\n"); break;
+              case "0B": b.append("Давление во впуске MAP: ").append(A).append(" кПа\n"); break;
+              case "0C": b.append("Обороты двигателя: ").append((A*256+B)/4).append(" об/мин\n"); break;
+              case "0D": b.append("Скорость: ").append(A).append(" км/ч\n"); break;
+              case "0E": b.append("Угол опережения зажигания: ").append(String.format(Locale.US,"%.1f",A/2.0-64)).append("°\n"); break;
+              case "0F": b.append("Температура воздуха на впуске: ").append(A-40).append(" °C\n"); break;
+              case "10": b.append("Расход воздуха MAF: ").append(String.format(Locale.US,"%.2f",(A*256+B)/100.0)).append(" г/с\n"); break;
+              case "11": b.append("Положение дросселя: ").append(String.format(Locale.US,"%.1f",A*100.0/255)).append("%\n"); break;
+              case "2F": b.append("Уровень топлива: ").append(String.format(Locale.US,"%.1f",A*100.0/255)).append("%\n"); break;
+              case "42": b.append("Напряжение ЭБУ: ").append(String.format(Locale.US,"%.2f",(A*256+B)/1000.0)).append(" В\n"); break;
+              case "46": b.append("Температура окружающего воздуха: ").append(A-40).append(" °C\n"); break;
+              case "5C": b.append("Температура масла: ").append(A-40).append(" °C\n"); break;
             }
           }
           if(cmd.equals("0101")&&h.startsWith("41")&&h.length()>=6){
             int A=Integer.parseInt(h.substring(4,6),16);
-            b.append("MIL/Check Engine: ").append((A&0x80)!=0?"включён":"выключен").append("; счётчик DTC: ").append(A&0x7F).append("\\n");
+            b.append("MIL/Check Engine: ").append((A&0x80)!=0?"включён":"выключен").append("; счётчик DTC: ").append(A&0x7F).append("\n");
           }
-          if(cmd.equals("0902")&&h.contains("4902")){String vin=decodeVin(h);if(!vin.isEmpty())b.append("VIN: ").append(vin).append("\\n");}
+          if(cmd.equals("0902")&&h.contains("4902")){String vin=decodeVin(h);if(!vin.isEmpty())b.append("VIN: ").append(vin).append("\n");}
         }catch(Exception ignored){}
-        if(h.contains("NO DATA")) b.append(cmd).append(": нет ответа / PID не поддерживается.\\n");
+        if(h.contains("NO DATA")) b.append(cmd).append(": нет ответа / PID не поддерживается.\n");
       }
-      b.append("\\nНе каждый ЭБУ поддерживает все PID и режимы. Сырой ответ сохранён; NO DATA не означает неисправность.");
+      b.append("\nНе каждый ЭБУ поддерживает все PID и режимы. Сырой ответ сохранён; NO DATA не означает неисправность.");
       return b.toString();
     }
     private String decodeVin(String hex){
