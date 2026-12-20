@@ -81,13 +81,13 @@ public class MainActivity extends Activity {
         long started=System.currentTimeMillis(), lastByte=started;
         boolean gotPrompt=false;
         out.write((c+"\r").getBytes("US-ASCII"));out.flush();
-        while(System.currentTimeMillis()-started<8000){
+        while(System.currentTimeMillis()-started<4000){
           if(in.available()>0){
             int x=in.read();
             if(x=='>'){gotPrompt=true;break;}
             if(x>=0){buf.write(x);lastByte=System.currentTimeMillis();}
           }else{
-            if(buf.size()>0 && System.currentTimeMillis()-lastByte>900)break;
+            if(buf.size()>0 && System.currentTimeMillis()-lastByte>1500)break;
             Thread.sleep(20);
           }
         }
@@ -115,7 +115,7 @@ public class MainActivity extends Activity {
         }
       }
       if(!anyStored&&!anyPending&&!anyPermanent){
-        if(gotDtcResponse)b.append("В ответах Mode 03/07 коды не обнаружены. Это не исключает перемежающуюся неисправность или ошибки в других блоках.\n");
+        if(gotDtcResponse)b.append("В ответах Mode 03/07/0A коды не обнаружены. Это не исключает перемежающуюся неисправность или ошибки в других блоках.\n");
         else b.append("Нет распознаваемого ответа ЭБУ на чтение ошибок.\n");
       }
       for(String line:raw.split("\n")){
