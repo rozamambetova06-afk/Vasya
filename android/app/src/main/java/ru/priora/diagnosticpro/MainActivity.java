@@ -150,18 +150,17 @@ public class MainActivity extends Activity {
     private void run(String cmds){if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}status.setText("Выполняется диагностика…");worker.execute(()->{try{String raw=send(cmds);String decoded=decode(raw);report="Priora Diagnostic PRO — отчёт OBD-II\n"+new Date()+"\n"+raw+"\n"+decoded+"\n";runOnUiThread(()->{status.setText("Диагностика завершена. Отчёт готов");show(report);});}catch(Exception e){runOnUiThread(()->status.setText("Ошибка обмена: проверьте соединение и включённое зажигание"));}});}
     private String send(String commands)throws Exception{
       StringBuilder all=new StringBuilder();
-      for(String c:commands.split("\\n")){
+      for(String c:commands.split("\n")){
         c=c.trim();if(c.isEmpty())continue;
         String answer="";
         for(int attempt=0;attempt<3;attempt++){
           ByteArrayOutputStream buf=new ByteArrayOutputStream();
           long started=System.currentTimeMillis(), lastByte=started;
-          boolean gotPrompt=false;
-          out.write((c+"\\r").getBytes("US-ASCII"));out.flush();
+          out.write((c+"\r").getBytes("US-ASCII"));out.flush();
           while(System.currentTimeMillis()-started<8000){
             if(in.available()>0){
               int x=in.read();
-              if(x=='>'){gotPrompt=true;break;}
+              if(x=='>')break;
               if(x>=0){buf.write(x);lastByte=System.currentTimeMillis();}
             }else{
               String current=buf.toString("US-ASCII").toUpperCase(Locale.US).replace(" ","");
@@ -171,14 +170,14 @@ public class MainActivity extends Activity {
               Thread.sleep(15);
             }
           }
-          answer=buf.toString("US-ASCII").replace("\\r","\\n").trim();
+          answer=buf.toString("US-ASCII").replace("\r","\n").trim();
           String compact=answer.toUpperCase(Locale.US).replaceAll("[^0-9A-F]","");
           boolean pending=compact.matches("(?s).*7F[0-9A-F]{2}78.*");
           if(!pending||attempt==2)break;
           Thread.sleep(350);
         }
         if(answer.isEmpty())answer="(тайм-аут: нет ответа)";
-        all.append(c).append(" -> ").append(answer).append("\\n");
+        all.append(c).append(" -> ").append(answer).append("\n");
       }
       return all.toString();
     }
