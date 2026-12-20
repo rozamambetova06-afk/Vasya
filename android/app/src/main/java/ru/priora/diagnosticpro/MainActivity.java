@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
     private void connect(){if(paired.isEmpty()){status.setText("Сначала сопрягите ELM327 в системных настройках Bluetooth");return;}BluetoothDevice d=paired.get(devices.getSelectedItemPosition());status.setText("Соединение…");worker.execute(()->{try{BluetoothAdapter.getDefaultAdapter().cancelDiscovery();BluetoothSocket s=d.createRfcommSocketToServiceRecord(SPP);s.connect();socket=s;in=s.getInputStream();out=s.getOutputStream();String init=autoDetectProtocol();runOnUiThread(()->{status.setText("Подключено: "+d.getName()+"; "+(init.contains("ЭБУ отвечает")?"протокол подобран автоматически":"автопоиск завершён, ответа ЭБУ нет"));show("Автонастройка ELM327 и протокола:\n"+init);});}catch(Exception e){runOnUiThread(()->status.setText("Не удалось подключиться: проверьте адаптер, сопряжение и зажигание"));}});}
     private String autoDetectProtocol() throws Exception {
         StringBuilder log=new StringBuilder();
-        String setup=send("ATZ\nATE0\nATL0\nATS0\nATH0\nATSP0");
+        String setup=send("ATZ\nATE0\nATL0\nATS0\nATH0\nATCAF1\nATCFC1\nATAT2\nATSP0");
         log.append(setup).append("\n");
         String probe=send("0100");
         log.append("Авто-протокол SP0: ").append(probe).append("\n");
@@ -73,25 +73,48 @@ public class MainActivity extends Activity {
       }catch(Exception e){runOnUiThread(()->status.setText("Ошибка полной диагностики: проверьте соединение и зажигание."));}});
     }
     private void run(String cmds){if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}status.setText("Выполняется диагностика…");worker.execute(()->{try{String raw=send(cmds);String decoded=decode(raw);report="Priora Diagnostic PRO — отчёт OBD-II\n"+new Date()+"\n"+raw+"\n"+decoded+"\n";runOnUiThread(()->{status.setText("Диагностика завершена. Отчёт готов");show(report);});}catch(Exception e){runOnUiThread(()->status.setText("Ошибка обмена: проверьте соединение и включённое зажигание"));}});}
-    private String send(String commands)throws Exception{StringBuilder all=new StringBuilder();for(String c:commands.split("\n")){c=c.trim();if(c.isEmpty())continue;out.write((c+"\r").getBytes("US-ASCII"));out.flush();ByteArrayOutputStream buf=new ByteArrayOutputStream();long end=System.currentTimeMillis()+4000;while(System.currentTimeMillis()<end){if(in.available()>0){int x=in.read();if(x=='>')break;if(x>=0)buf.write(x);}else Thread.sleep(25);}all.append(c).append(" -> ").append(buf.toString("US-ASCII").trim()).append("\n");}return all.toString();}
+    private String send(String commands)throws Exception{
+      StringBuilder all=new StringBuilder();
+      for(String c:commands.split("\n")){
+        c=c.trim();if(c.isEmpty())continue;
+        ByteArrayOutputStream buf=new ByteArrayOutputStream();
+        long started=System.currentTimeMillis(), lastByte=started;
+        boolean gotPrompt=false;
+        out.write((c+"\r").getBytes("US-ASCII"));out.flush();
+        while(System.currentTimeMillis()-started<8000){
+          if(in.available()>0){
+            int x=in.read();
+            if(x=='>'){gotPrompt=true;break;}
+            if(x>=0){buf.write(x);lastByte=System.currentTimeMillis();}
+          }else{
+            if(buf.size()>0 && System.currentTimeMillis()-lastByte>900)break;
+            Thread.sleep(20);
+          }
+        }
+        String answer=buf.toString("US-ASCII").replace("\r","\n").trim();
+        if(answer.isEmpty())answer=gotPrompt?"(пустой ответ)":"(тайм-аут: нет ответа)";
+        all.append(c).append(" -> ").append(answer).append("\n");
+      }
+      return all.toString();
+    }
     private String decode(String raw){
       StringBuilder b=new StringBuilder("РАСШИФРОВКА:\n");
-      boolean anyStored=false, anyPending=false, gotDtcResponse=false;
+      boolean anyStored=false, anyPending=false, anyPermanent=false, gotDtcResponse=false;
       for(String line:raw.split("\n")){
         String[] parts=line.split("->",2); if(parts.length<2) continue;
         String cmd=parts[0].trim(); String hex=parts[1].replaceAll("[^0-9A-Fa-f]","").toUpperCase(Locale.US);
-        if(cmd.equals("03")||cmd.equals("07")){
-          String prefix=cmd.equals("03")?"43":"47"; int p=hex.indexOf(prefix); if(p<0) continue;
+        if(cmd.equals("03")||cmd.equals("07")||cmd.equals("0A")){
+          String prefix=cmd.equals("03")?"43":(cmd.equals("07")?"47":"4A"); int p=hex.indexOf(prefix); if(p<0) continue;
           gotDtcResponse=true; String data=hex.substring(p+2);
           for(int i=0;i+4<=data.length();i+=4){
             String code=data.substring(i,i+4); if(code.equals("0000")) continue;
-            String full=formatDtc(code); if(cmd.equals("03")) anyStored=true; else anyPending=true;
-            b.append(cmd.equals("03")?"Сохранённая":"Ожидающая").append(" ошибка ").append(full).append(" — ").append(dtcName(code)).append("\n");
+            String full=formatDtc(code); if(cmd.equals("03")) anyStored=true; else if(cmd.equals("07")) anyPending=true; else anyPermanent=true;
+            b.append(cmd.equals("03")?"Сохранённая":(cmd.equals("07")?"Ожидающая":"Постоянная")).append(" ошибка ").append(full).append(" — ").append(dtcName(code)).append("\n");
             b.append("Проверить: ").append(dtcAdvice(full)).append("\n");
           }
         }
       }
-      if(!anyStored&&!anyPending){
+      if(!anyStored&&!anyPending&&!anyPermanent){
         if(gotDtcResponse)b.append("В ответах Mode 03/07 коды не обнаружены. Это не исключает перемежающуюся неисправность или ошибки в других блоках.\n");
         else b.append("Нет распознаваемого ответа ЭБУ на чтение ошибок.\n");
       }
