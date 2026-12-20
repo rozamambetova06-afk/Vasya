@@ -328,9 +328,9 @@ public class MainActivity extends Activity {
         if(!adapterResponds(at))return "Bluetooth-сокет открыт, но ELM327 не отвечает на AT/ATI/ATZ/ATWS. Проверьте питание, контакт в разъёме и сам адаптер.";
       }
       String[] probes={"010C","0105","0101","03"};
-      for(String p:probes){String a=send(p);log.append("Проверка ЭБУ ").append(p).append(": ").append(a).append("\n");if(hasEcuReply(a))return "Связь с ELM327 и ЭБУ подтверждена.\n"+log;}
+      for(String p:probes){String a=send(p);log.append("Проверка ЭБУ ").append(p).append(": ").append(a).append("\n");if(hasEcuReply(a))return "";}
       String auto=autoDetectProtocol();log.append("Повторный поиск протокола:\n").append(auto).append("\n");
-      for(String p:probes){String a=send(p);log.append("Контрольный запрос ").append(p).append(": ").append(a).append("\n");if(hasEcuReply(a))return "Связь восстановлена после повторной настройки протокола.\n"+log;}
+      for(String p:probes){String a=send(p);log.append("Контрольный запрос ").append(p).append(": ").append(a).append("\n");if(hasEcuReply(a))return "";}
       return "ELM327 отвечает по Bluetooth, но ЭБУ не отвечает на контрольные OBD-запросы.\n"+log+"Проверьте, что зажигание включено, адаптер плотно вставлен в диагностическую колодку, выбран правильный сопряжённый ELM327 и адаптер не занят другим телефоном. Если первый отчёт ранее читался, выключите зажигание на 20–30 секунд, затем включите снова и переподключитесь. Это не доказывает неисправность ЭБУ.";
     }
     private String send(String commands)throws Exception{
