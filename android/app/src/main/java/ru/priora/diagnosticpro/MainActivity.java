@@ -36,32 +36,73 @@ public class MainActivity extends Activity {
     private void connect(){if(paired.isEmpty()){status.setText("Сначала сопрягите ELM327 в системных настройках Bluetooth");return;}BluetoothDevice d=paired.get(devices.getSelectedItemPosition());status.setText("Соединение…");worker.execute(()->{try{BluetoothAdapter.getDefaultAdapter().cancelDiscovery();BluetoothSocket s=d.createRfcommSocketToServiceRecord(SPP);s.connect();socket=s;in=s.getInputStream();out=s.getOutputStream();String init=autoDetectProtocol();runOnUiThread(()->{status.setText("Подключено: "+d.getName()+"; "+(init.contains("ЭБУ отвечает")?"протокол подобран автоматически":"автопоиск завершён, ответа ЭБУ нет"));show("Автонастройка ELM327 и протокола:\n"+init);});}catch(Exception e){runOnUiThread(()->status.setText("Не удалось подключиться: проверьте адаптер, сопряжение и зажигание"));}});}
     private String autoDetectProtocol() throws Exception {
         StringBuilder log=new StringBuilder();
-        String setup=send("ATZ\nATE0\nATL0\nATS0\nATH0\nATCAF1\nATCFC1\nATAT2\nATSP0");
-        log.append(setup).append("\n");
-        String probe=send("0100");
-        log.append("Авто-протокол SP0: ").append(probe).append("\n");
-        if(hasEcuReply(probe)) return log.append("ЭБУ отвечает — оставлен автоматический протокол SP0.").toString();
-        String[] protocols={"6","7","8","9","A","B","C","3","4","5"};
-        String[] names={"CAN 11 bit / 500 кбит","CAN 29 bit / 500 кбит","CAN 11 bit / 250 кбит","CAN 29 bit / 250 кбит","CAN 11 bit / 125 кбит","CAN 29 bit / 125 кбит","CAN user option","ISO 9141-2 (K-Line)","ISO 14230-4 KWP slow init","ISO 14230-4 KWP fast init"};
+        log.append(send("ATZ")).append("\n");
+        log.append(send("ATE0")).append("\n");
+        log.append(send("ATL0")).append("\n");
+        log.append(send("ATS0")).append("\n");
+        log.append(send("ATH0")).append("\n");
+        log.append(send("ATAT2")).append("\n");
+        log.append(send("ATSP0")).append("\n");
+        String[] probes={"0100","010C","0105","0111","0101","03"};
+        for(String p:probes){
+            String a=send(p);
+            log.append("Проверка ").append(p).append(": ").append(a).append("\n");
+            if(hasEcuReply(a)){
+                String protocol=send("ATDP");
+                log.append("Определённый протокол: ").append(protocol).append("\n");
+                return log.append("Есть положительный ответ ЭБУ на ").append(p).append(".").toString();
+            }
+        }
+        String[] protocols={"5","4","3","6","7","8","9"};
+        String[] names={"ISO 14230-4 KWP FAST","ISO 14230-4 KWP SLOW","ISO 9141-2","CAN 11 bit / 500 кбит","CAN 29 bit / 500 кбит","CAN 11 bit / 250 кбит","CAN 29 bit / 250 кбит"};
         for(int i=0;i<protocols.length;i++){
-            String test=send("ATSP"+protocols[i]+"\n0100");
-            log.append("Проверка ").append(names[i]).append(": ").append(test).append("\n");
-            if(hasEcuReply(test)) return log.append("ЭБУ отвечает! Выбран протокол ").append(protocols[i]).append(" — ").append(names[i]).append(".").toString();
+            log.append(send("ATSP"+protocols[i])).append("\n");
+            for(String p:new String[]{"010C","0105","0101","03"}){
+                String a=send(p);
+                log.append("Проверка ").append(names[i]).append(" / ").append(p).append(": ").append(a).append("\n");
+                if(hasEcuReply(a)){
+                    String dp=send("ATDP");
+                    return log.append("Положительный ответ. Протокол: ").append(names[i]).append("; ATDP: ").append(dp).toString();
+                }
+            }
         }
         send("ATSP0");
-        return log.append("Нет ответа на стандартный запрос 0100. Оставлен SP0; возможен фирменный протокол, неподдерживаемый ЭБУ или адаптер.").toString();
+        return log.append("Не получен положительный ответ ни на один пробный запрос. Возможны неподдерживаемые стандартные режимы, проблема адаптера/питания/контакта или необходимость фирменного протокола.").toString();
     }
     private void identifyEcu(){
         if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
         status.setText("Определение ЭБУ…");
         worker.execute(()->{try{
-            String data=send("ATDP\n0902\n0904\n0906\n0100");
-            String family="Модель ЭБУ точно не установлена стандартными OBD-запросами.";
-            String reportText="Priora Diagnostic PRO — определение ЭБУ\n"+new Date()+"\n"+family+"\n\nПротокол, VIN/Calibration ID/CVN (сырые ответы):\n"+data+"\nРежим 09 может не поддерживаться этим ЭБУ. Для точной модели иногда нужна фирменная диагностика.";
+            StringBuilder data=new StringBuilder();
+            String[] cmds={"ATZ","ATE0","ATL0","ATS0","ATH0","ATAT2","ATSP0","010C","0105","0101","0100","0902","0904","0906","ATDP","03"};
+            for(String c:cmds)data.append(send(c)).append("\n");
+            String raw=data.toString();
+            String cal=extractCalibration(raw);
+            String protocol=extractCommand(raw,"ATDP");
+            String verdict="Модель ЭБУ не подтверждена стандартными OBD-запросами.";
+            if(!cal.isEmpty()) verdict="Получен идентификатор калибровки: "+cal+". По одному Calibration ID нельзя надёжно подтвердить модель контроллера; требуется сверка с маркировкой ЭБУ или фирменной базой.";
+            if(protocol.isEmpty()||protocol.contains("NO DATA")) protocol="протокол не удалось прочитать отдельной командой ATDP";
+            String reportText="Priora Diagnostic PRO — определение ЭБУ\n"+new Date()+"\n"+verdict+"\nПротокол: "+protocol+"\n\nСырые ответы (включая повторные запросы при Response Pending):\n"+raw+"\nВывод: положительные ответы 41/43/49 подтверждают обмен с ЭБУ; NO DATA и отрицательные ответы не считаются неисправностью автомобиля.";
             report=reportText;runOnUiThread(()->{status.setText("Определение завершено");show(reportText);});
-        }catch(Exception e){runOnUiThread(()->status.setText("Не удалось выполнить запросы идентификации"));}});
+        }catch(Exception e){runOnUiThread(()->status.setText("Ошибка обмена при определении ЭБУ: проверьте соединение и зажигание"));}});
     }
-    private boolean hasEcuReply(String s){String h=s.toUpperCase(Locale.US).replaceAll("[^0-9A-F]","");return h.contains("4100")||h.contains("NO DATA")==false && h.matches(".*41[0-9A-F]{2}.*");}
+    private String extractCommand(String raw,String command){
+        for(String line:raw.split("\\n")){String[] p=line.split("->",2);if(p.length==2&&p[0].trim().equals(command))return p[1].trim();}
+        return "";
+    }
+    private String extractCalibration(String raw){
+        StringBuilder out=new StringBuilder();
+        for(String line:raw.split("\\n")){
+            String[] p=line.split("->",2);if(p.length!=2||!p[0].trim().equals("0904"))continue;
+            String h=p[1].replaceAll("[^0-9A-Fa-f]","").toUpperCase(Locale.US);
+            for(int i=0;i+2<=h.length();i+=2){int v=Integer.parseInt(h.substring(i,i+2),16);if(v>=32&&v<=126)out.append((char)v);}
+        }
+        return out.toString().replaceAll("[^A-Za-z0-9._-]","");
+    }
+    private boolean hasEcuReply(String s){
+        String h=s.toUpperCase(Locale.US).replaceAll("[^0-9A-F]","");
+        return h.contains("4100")||h.contains("410C")||h.contains("4105")||h.contains("4111")||h.contains("4101")||h.contains("43");
+    }
     private void runFullDiagnostic(){
       if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
       status.setText("Полная диагностика запущена… Не выключайте зажигание и не отключайте адаптер.");
@@ -109,25 +150,35 @@ public class MainActivity extends Activity {
     private void run(String cmds){if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}status.setText("Выполняется диагностика…");worker.execute(()->{try{String raw=send(cmds);String decoded=decode(raw);report="Priora Diagnostic PRO — отчёт OBD-II\n"+new Date()+"\n"+raw+"\n"+decoded+"\n";runOnUiThread(()->{status.setText("Диагностика завершена. Отчёт готов");show(report);});}catch(Exception e){runOnUiThread(()->status.setText("Ошибка обмена: проверьте соединение и включённое зажигание"));}});}
     private String send(String commands)throws Exception{
       StringBuilder all=new StringBuilder();
-      for(String c:commands.split("\n")){
+      for(String c:commands.split("\\n")){
         c=c.trim();if(c.isEmpty())continue;
-        ByteArrayOutputStream buf=new ByteArrayOutputStream();
-        long started=System.currentTimeMillis(), lastByte=started;
-        boolean gotPrompt=false;
-        out.write((c+"\r").getBytes("US-ASCII"));out.flush();
-        while(System.currentTimeMillis()-started<4000){
-          if(in.available()>0){
-            int x=in.read();
-            if(x=='>'){gotPrompt=true;break;}
-            if(x>=0){buf.write(x);lastByte=System.currentTimeMillis();}
-          }else{
-            if(buf.size()>0 && System.currentTimeMillis()-lastByte>1500)break;
-            Thread.sleep(20);
+        String answer="";
+        for(int attempt=0;attempt<3;attempt++){
+          ByteArrayOutputStream buf=new ByteArrayOutputStream();
+          long started=System.currentTimeMillis(), lastByte=started;
+          boolean gotPrompt=false;
+          out.write((c+"\\r").getBytes("US-ASCII"));out.flush();
+          while(System.currentTimeMillis()-started<8000){
+            if(in.available()>0){
+              int x=in.read();
+              if(x=='>'){gotPrompt=true;break;}
+              if(x>=0){buf.write(x);lastByte=System.currentTimeMillis();}
+            }else{
+              String current=buf.toString("US-ASCII").toUpperCase(Locale.US).replace(" ","");
+              boolean pending=current.matches("(?s).*7F[0-9A-F]{2}78.*");
+              long idle=System.currentTimeMillis()-lastByte;
+              if(buf.size()>0 && idle>(pending?2200:900))break;
+              Thread.sleep(15);
+            }
           }
+          answer=buf.toString("US-ASCII").replace("\\r","\\n").trim();
+          String compact=answer.toUpperCase(Locale.US).replaceAll("[^0-9A-F]","");
+          boolean pending=compact.matches("(?s).*7F[0-9A-F]{2}78.*");
+          if(!pending||attempt==2)break;
+          Thread.sleep(350);
         }
-        String answer=buf.toString("US-ASCII").replace("\r","\n").trim();
-        if(answer.isEmpty())answer=gotPrompt?"(пустой ответ)":"(тайм-аут: нет ответа)";
-        all.append(c).append(" -> ").append(answer).append("\n");
+        if(answer.isEmpty())answer="(тайм-аут: нет ответа)";
+        all.append(c).append(" -> ").append(answer).append("\\n");
       }
       return all.toString();
     }
