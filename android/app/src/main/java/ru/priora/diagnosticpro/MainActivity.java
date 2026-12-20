@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
       status=label("Статус: не подключено",16);l.addView(status);devices=new Spinner(this);l.addView(devices);btn(l,"Обновить Bluetooth",v->refresh());btn(l,"Подключиться к ELM327",v->connect());btn(l,"Автоопределение ЭБУ / протокола",v->identifyEcu());
       l.addView(label("ЕДИНАЯ ДИАГНОСТИКА",20));
       btn(l,"ПОЛНАЯ ДИАГНОСТИКА — ОДИН ОБЩИЙ ОТЧЁТ",v->runFullDiagnostic());
+      btn(l,"РАСШИРЕННЫЙ АНАЛИЗ ДАТЧИКОВ — 5 ЗАМЕРОВ",v->runAdvancedAnalysis());
       btn(l,"НАЧАТЬ / ОСТАНОВИТЬ МОНИТОРИНГ В ДВИЖЕНИИ",v->toggleLiveMonitoring());
       btn(l,"Скопировать весь отчёт",v->copyReport());l.addView(label("ОТЧЁТ / РАСШИФРОВКА",18));result=label("Подключитесь и запустите диагностику. Здесь появятся коды, описания и PID.",14);l.addView(result);
       l.addView(label("Примечание: это стандартная OBD-II диагностика двигателя. ABS, airbag, кузовные и другие блоки могут требовать фирменный протокол/оборудование; приложение не имитирует их результаты.",13));setContentView(sc);}
@@ -102,6 +103,36 @@ public class MainActivity extends Activity {
     private boolean hasEcuReply(String s){
         String h=s.toUpperCase(Locale.US).replaceAll("[^0-9A-F]","");
         return h.contains("4100")||h.contains("410C")||h.contains("4105")||h.contains("4111")||h.contains("4101")||h.contains("43");
+    }
+    private void runAdvancedAnalysis(){
+      if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
+      status.setText("Расширенный анализ: сбор пяти последовательных замеров…");
+      worker.execute(()->{try{
+        StringBuilder raw=new StringBuilder();
+        StringBuilder decoded=new StringBuilder();
+        raw.append("Priora Diagnostic PRO — РАСШИРЕННЫЙ АНАЛИЗ ДАТЧИКОВ\\n")
+           .append(new Date()).append("\\n")
+           .append("Сбор пяти последовательных снимков стандартных параметров двигателя. Автомобиль должен стоять на месте; тест не требует действий с телефоном во время движения.\\n")
+           .append("Параметры: обороты, температура ОЖ и впуска, нагрузка, коррекции топлива, MAP, MAF, дроссель, кислородные датчики, напряжение ЭБУ. Дополнительно — готовность OBD и Mode 06.\\n\\n");
+        int positive=0;
+        for(int i=1;i<=5;i++){
+          String sample=send("010C\\n0105\\n0104\\n0106\\n0107\\n010B\\n010F\\n0110\\n0111\\n0114\\n0115\\n0142");
+          raw.append("--- ЗАМЕР ").append(i).append(" / ").append(new Date()).append(" ---\\n").append(sample).append("\\n");
+          decoded.append("--- РАСШИФРОВКА ЗАМЕРА ").append(i).append(" ---\\n").append(decode(sample)).append("\\n\\n");
+          if(sample.matches("(?s).*41(0C|05|04|06|07|0B|0F|10|11|14|15|42).*"))positive++;
+          if(i<5)Thread.sleep(1500);
+        }
+        String extra=send("0101\\n011C\\n0600\\n0601\\n0602");
+        raw.append("--- СТАТУС МОНИТОРОВ И MODE 06 ---\\n").append(extra).append("\\n");
+        String full=raw.toString()+"\\n"+decoded.toString()
+          +"АВТОМАТИЧЕСКАЯ ОЦЕНКА: получено положительных снимков: "+positive+" из 5.\\n"
+          +"Сравнивайте повторяемость показаний между замерами. Резкие скачки при неизменных условиях могут указывать на нестабильный сигнал, но сами по себе не доказывают неисправность датчика.\\n"
+          +"Топливные коррекции оцениваются корректнее на полностью прогретом двигателе в замкнутом контуре; показания кислородных датчиков зависят от типа датчика и режима ЭБУ.\\n"
+          +"MAP и MAF оцениваются совместно с оборотами и нагрузкой. Универсальные пороги для всех прошивок Priora применять нельзя.\\n"
+          +"Ограничение: стандартный OBD-II не гарантирует доступ к счётчикам пропусков, заданным значениям, адаптациям и фирменным параметрам ЭБУ. Для них может понадобиться совместимый K-line/USB или специализированный диагностический интерфейс.\\n";
+        report=full;
+        runOnUiThread(()->{status.setText("Расширенный анализ завершён. Скопируй общий отчёт.");show(full);});
+      }catch(Exception e){runOnUiThread(()->status.setText("Ошибка расширенного анализа: проверьте соединение и зажигание."));}});
     }
     private void runFullDiagnostic(){
       if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
