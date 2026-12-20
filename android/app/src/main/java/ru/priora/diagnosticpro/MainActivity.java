@@ -185,15 +185,15 @@ public class MainActivity extends Activity {
             // Do not use bare AT as a liveness test: many ELM327 clones return "?" to it.
             // First ask the ECU for RPM; this is the meaningful end-to-end check.
             String rpm=send("010C");
-            cycle.append("Проверка ответа ЭБУ (010C): ").append(rpm).append("\\n");
+            cycle.append("Проверка ответа ЭБУ (010C): ").append(rpm).append("\n");
             if(!positivePid(rpm,"0C")){
               // Only on a failed ECU request, identify the adapter with ATI.
               String identity=send("ATI");
               boolean elmOk=adapterResponds(identity);
-              cycle.append("Проверка адаптера (ATI): ").append(identity).append("\\n");
+              cycle.append("Проверка адаптера (ATI): ").append(identity).append("\n");
               if(!elmOk){
-                cycle.append("СОСТОЯНИЕ: Bluetooth-сокет открыт, но ответ ELM327 не подтверждён командой ATI. ЭБУ не опрашивался повторно.\\n");
-                log.append("\\n--- Цикл ").append(++samples).append(" / ").append(stamp).append(" ---\\n").append(cycle);
+                cycle.append("СОСТОЯНИЕ: Bluetooth-сокет открыт, но ответ ELM327 не подтверждён командой ATI. ЭБУ не опрашивался повторно.\n");
+                log.append("\n--- Цикл ").append(++samples).append(" / ").append(stamp).append(" ---\n").append(cycle);
                 report=log.toString();
                 final int count=samples;
                 runOnUiThread(()->{if(liveMonitoring)status.setText("Мониторинг: "+count+" циклов. Нет подтверждённого ответа адаптера.");});
@@ -201,17 +201,17 @@ public class MainActivity extends Activity {
                 continue;
               }
               failedEcu++;
-              cycle.append("ELM327 отвечает; повторяем запрос ЭБУ без принудительной смены протокола.\\n");
+              cycle.append("ELM327 отвечает; повторяем запрос ЭБУ без принудительной смены протокола.\n");
               Thread.sleep(350);
               rpm=send("010C");
-              cycle.append("Повторный запрос 010C: ").append(rpm).append("\\n");
+              cycle.append("Повторный запрос 010C: ").append(rpm).append("\n");
             }else failedEcu=0;
             if(positivePid(rpm,"0C")){
               String rest=send("010D\n0105\n0111\n0104\n0106\n0107\n0142");
               cycle.append(rest).append(decode(rpm+"\n"+rest));
               cycle.append("СОСТОЯНИЕ: ELM327 отвечает; ЭБУ двигателя отвечает положительно.\n");
             }else{
-              cycle.append("СОСТОЯНИЕ: ELM327 отвечает, но ЭБУ не дал положительный ответ на 010C даже после повторной настройки KWP FAST. Это проблема/ограничение обмена, а не доказанная неисправность двигателя. Остальные PID в этом цикле пропущены.\n");
+              cycle.append("СОСТОЯНИЕ: ELM327 отвечает, но ЭБУ не дал положительный ответ на 010C после повторного запроса. Это проблема/ограничение обмена, а не доказанная неисправность двигателя. Остальные PID в этом цикле пропущены.\n");
               if(failedEcu>=3)cycle.append("Подсказка: три неудачных цикла. Проверьте питание адаптера, контакт диагностической колодки, массу, зажигание и совместимость ELM327.\n");
             }
             log.append("\n--- Цикл ").append(++samples).append(" / ").append(stamp).append(" ---\n").append(cycle);
