@@ -47,33 +47,22 @@ public class MainActivity extends Activity {
         log.append(send("ATH0")).append("\n");
         log.append(send("ATAT2")).append("\n");
         log.append(send("ATSP0")).append("\n");
-        String[] probes={"0100","010C","0105","0111","0101","03"};
-        for(String p:probes){
-            String a=send(p);
-            log.append("Проверка ").append(p).append(": ").append(a).append("\n");
-            if(hasEcuReply(a)){
-                workingProtocol="0";
-                String protocol=send("ATDP");
-                log.append("Определённый протокол: ").append(protocol).append("\n");
-                return log.append("Есть положительный ответ ЭБУ на ").append(p).append(".").toString();
-            }
+        String rpm=send("010C");
+        log.append("Проверка ЭБУ 010C / AUTO: ").append(rpm).append("\n");
+        if(positivePid(rpm,"0C")){
+            workingProtocol="0";
+            return log.append("Связь подтверждена полным ответом 41 0C XX XX; оставлен AUTO.").toString();
         }
-        String[] protocols={"5","4","3","6","7","8","9"};
-        String[] names={"ISO 14230-4 KWP FAST","ISO 14230-4 KWP SLOW","ISO 9141-2","CAN 11 bit / 500 кбит","CAN 29 bit / 500 кбит","CAN 11 bit / 250 кбит","CAN 29 bit / 250 кбит"};
-        for(int i=0;i<protocols.length;i++){
-            log.append(send("ATSP"+protocols[i])).append("\n");
-            for(String p:new String[]{"010C","0105","0101","03"}){
-                String a=send(p);
-                log.append("Проверка ").append(names[i]).append(" / ").append(p).append(": ").append(a).append("\n");
-                if(hasEcuReply(a)){
-                    workingProtocol=protocols[i];
-                    String dp=send("ATDP");
-                    return log.append("Положительный ответ. Протокол: ").append(names[i]).append("; ATDP: ").append(dp).toString();
-                }
-            }
+        log.append(send("ATSP4")).append("\n");
+        rpm=send("010C");
+        log.append("Проверка ЭБУ 010C / KWP SLOW: ").append(rpm).append("\n");
+        if(positivePid(rpm,"0C")){
+            workingProtocol="4";
+            return log.append("Связь подтверждена полным ответом 41 0C XX XX; выбран KWP SLOW.").toString();
         }
         send("ATSP0");
-        return log.append("Не получен положительный ответ ни на один пробный запрос. Возможны неподдерживаемые стандартные режимы, проблема адаптера/питания/контакта или необходимость фирменного протокола.").toString();
+        workingProtocol="";
+        return log.append("Нет полного ответа на 010C. Другие протоколы не перебирались, чтобы не сбивать инициализацию.").toString();
     }
     private void identifyEcu(){
         if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
@@ -106,8 +95,10 @@ public class MainActivity extends Activity {
         return out.toString().replaceAll("[^A-Za-z0-9._-]","");
     }
     private boolean hasEcuReply(String s){
-        String h=s.toUpperCase(Locale.US).replaceAll("[^0-9A-F]","");
-        return h.contains("4100")||h.contains("410C")||h.contains("4105")||h.contains("4111")||h.contains("4101")||h.contains("43");
+        if(s==null)return false;
+        String u=s.toUpperCase(Locale.US);
+        return positivePid(u,"00")||positivePid(u,"0C")||positivePid(u,"05")||
+               positivePid(u,"11")||positivePid(u,"01")||u.matches("(?s).*43[0-9A-F]{4,}.*");
     }
     private void runAdvancedAnalysis(){
       if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
@@ -162,7 +153,9 @@ public class MainActivity extends Activity {
     private boolean positivePid(String raw,String pid){
       if(raw==null)return false;
       String h=raw.toUpperCase(Locale.US).replaceAll("[^0-9A-F]","");
-      return h.contains("41"+pid.toUpperCase(Locale.US));
+      String marker="41"+pid.toUpperCase(Locale.US);
+      int at=h.indexOf(marker);
+      return at>=0 && h.length()>=at+6;
     }
     private void toggleLiveMonitoring(){
       if(liveMonitoring){liveMonitoring=false;status.setText("Остановка мониторинга…");return;}
@@ -308,26 +301,40 @@ public class MainActivity extends Activity {
         if(d==null&&!paired.isEmpty()&&devices.getSelectedItemPosition()>=0)d=paired.get(devices.getSelectedItemPosition());
         if(d==null)return "Bluetooth-соединение отсутствует и не выбран сопряжённый ELM327. Подключите адаптер через кнопку «Подключиться к ELM327».";
         BluetoothSocket fresh=null;
-        try{BluetoothAdapter.getDefaultAdapter().cancelDiscovery();try{fresh=d.createRfcommSocketToServiceRecord(SPP);fresh.connect();}catch(Exception secureError){try{if(fresh!=null)fresh.close();}catch(Exception ignored){}fresh=d.createInsecureRfcommSocketToServiceRecord(SPP);fresh.connect();}socket=fresh;connectedDevice=d;in=fresh.getInputStream();out=fresh.getOutputStream();log.append("Bluetooth-соединение восстановлено автоматически.\n");}
-        catch(Exception reconnectError){try{if(fresh!=null)fresh.close();}catch(Exception ignored){}return "Bluetooth-соединение с ELM327 разорвано. Автоматическое переподключение не удалось; переподключите адаптер и повторите диагностику.";}
+        try{
+          BluetoothAdapter.getDefaultAdapter().cancelDiscovery();
+          try{fresh=d.createRfcommSocketToServiceRecord(SPP);fresh.connect();}
+          catch(Exception secureError){try{if(fresh!=null)fresh.close();}catch(Exception ignored){}fresh=d.createInsecureRfcommSocketToServiceRecord(SPP);fresh.connect();}
+          socket=fresh;connectedDevice=d;in=fresh.getInputStream();out=fresh.getOutputStream();
+          log.append("Bluetooth-соединение восстановлено автоматически.\n");
+        }catch(Exception reconnectError){
+          try{if(fresh!=null)fresh.close();}catch(Exception ignored){}
+          return "Bluetooth-соединение с ELM327 разорвано. Переподключите адаптер и повторите диагностику.";
+        }
       }
-      String at=adapterHandshake();log.append(at).append("\n");
-      if(!adapterResponds(at)){
-        try{if(socket!=null)socket.close();}catch(Exception ignored){}
-        BluetoothDevice d=connectedDevice;
-        if(d==null&&!paired.isEmpty()&&devices.getSelectedItemPosition()>=0)d=paired.get(devices.getSelectedItemPosition());
-        if(d==null)return "Адаптер не отвечает на команду AT, выбранное Bluetooth-устройство недоступно. Переподключите ELM327 в настройках Bluetooth.";
-        BluetoothSocket fresh=null;
-        try{BluetoothAdapter.getDefaultAdapter().cancelDiscovery();try{fresh=d.createRfcommSocketToServiceRecord(SPP);fresh.connect();}catch(Exception secureError){try{if(fresh!=null)fresh.close();}catch(Exception ignored){}fresh=d.createInsecureRfcommSocketToServiceRecord(SPP);fresh.connect();}socket=fresh;connectedDevice=d;in=fresh.getInputStream();out=fresh.getOutputStream();}
-        catch(Exception reconnectError){try{if(fresh!=null)fresh.close();}catch(Exception ignored){}return "Bluetooth-соединение с ELM327 потеряно. Автоматическое переподключение не удалось. Выключите и снова включите адаптер, затем нажмите «Подключиться к ELM327».";}
-        at=adapterHandshake();log.append("После переподключения: ").append(at).append("\n");
-        if(!adapterResponds(at))return "Bluetooth-сокет открыт, но ELM327 не отвечает на AT/ATI/ATZ/ATWS. Проверьте питание, контакт в разъёме и сам адаптер.";
+      String identity=send("ATI");
+      log.append("Проверка адаптера: ").append(identity).append("\n");
+      if(!adapterResponds(identity))return "Bluetooth-сокет открыт, но ответ ELM327 не подтверждён командой ATI.\n"+log;
+      log.append(send("ATE0")).append(send("ATL0")).append(send("ATS0")).append(send("ATH0")).append(send("ATAT2"));
+      String preferred=workingProtocol;
+      if(preferred!=null&&!preferred.isEmpty()){
+        log.append(send("ATSP"+preferred));
+        String rpm=send("010C");
+        log.append("Контроль 010C на ранее найденном протоколе: ").append(rpm).append("\n");
+        if(positivePid(rpm,"0C"))return "";
       }
-      String[] probes={"010C","0105","0101","03"};
-      for(String p:probes){String a=send(p);log.append("Проверка ЭБУ ").append(p).append(": ").append(a).append("\n");if(hasEcuReply(a))return "";}
-      String auto=autoDetectProtocol();log.append("Повторный поиск протокола:\n").append(auto).append("\n");
-      for(String p:probes){String a=send(p);log.append("Контрольный запрос ").append(p).append(": ").append(a).append("\n");if(hasEcuReply(a))return "";}
-      return "ELM327 отвечает по Bluetooth, но ЭБУ не отвечает на контрольные OBD-запросы.\n"+log+"Проверьте, что зажигание включено, адаптер плотно вставлен в диагностическую колодку, выбран правильный сопряжённый ELM327 и адаптер не занят другим телефоном. Если первый отчёт ранее читался, выключите зажигание на 20–30 секунд, затем включите снова и переподключитесь. Это не доказывает неисправность ЭБУ.";
+      log.append(send("ATSP0"));
+      String rpm=send("010C");
+      log.append("Контроль 010C / AUTO: ").append(rpm).append("\n");
+      if(positivePid(rpm,"0C")){workingProtocol="0";return "";}
+      log.append(send("ATSP4"));
+      rpm=send("010C");
+      log.append("Контроль 010C / KWP SLOW: ").append(rpm).append("\n");
+      if(positivePid(rpm,"0C")){workingProtocol="4";return "";}
+      send("ATSP0");
+      workingProtocol="";
+      return "ELM327 отвечает по Bluetooth, но ЭБУ не вернул полный ответ на обороты двигателя.\n"+log+
+        "Команда OK от адаптера сама по себе не подтверждает связь с ЭБУ: нужен ответ вида 41 0C XX XX. Автоперебор остальных протоколов отключён, чтобы не нарушать инициализацию. Проверьте зажигание, питание и контакт диагностической колодки. Это не доказывает неисправность ЭБУ.";
     }
     private String send(String commands)throws Exception{
       StringBuilder all=new StringBuilder();
