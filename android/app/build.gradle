@@ -4,6 +4,9 @@ plugins {
 def ciBuildNumber = System.getenv('GITHUB_RUN_NUMBER')?.toInteger() ?: 1
 
 android {
+    buildFeatures {
+        buildConfig true
+    }
     namespace 'ru.priora.diagnosticpro'
     compileSdk 35
     defaultConfig {
