@@ -260,6 +260,7 @@ public class MainActivity extends Activity {
         StringBuilder log=new StringBuilder();
         int samples=0, idleHighCount=0, idleRiseEvents=0, connectionFailures=0;
         double previousIdleRpm=-1;
+        List<Double> rpmHistory=new ArrayList<>(), ectHistory=new ArrayList<>(), tpsHistory=new ArrayList<>(), stftHistory=new ArrayList<>(), ltftHistory=new ArrayList<>(), mafHistory=new ArrayList<>(), voltageHistory=new ArrayList<>();
         long started=System.currentTimeMillis();
         try{
           log.append("PRIОRA DIAGNOSTIC PRO — ЗАПИСЬ ПОЕЗДКИ / ДИНАМИЧЕСКИЙ ЖУРНАЛ\n")
@@ -285,6 +286,7 @@ public class MainActivity extends Activity {
             Double load=parsePidValue(raw,"04");
             Double volts=parsePidValue(raw,"42");
             samples++;
+            addValid(rpmHistory,rpm); addValid(ectHistory,ect); addValid(tpsHistory,tps); addValid(stftHistory,stft); addValid(ltftHistory,ltft); addValid(mafHistory,maf); addValid(voltageHistory,volts);
             log.append("--- ЗАМЕР ").append(samples).append(" | ").append(stamp).append(" ---\n")
                .append("RPM=").append(valueOrNA(rpm)).append("; SPEED=").append(valueOrNA(speed))
                .append("; ECT=").append(valueOrNA(ect)).append("; TPS=").append(valueOrNA(tps))
@@ -311,6 +313,12 @@ public class MainActivity extends Activity {
             }else{
               idleHighCount=0;
               previousIdleRpm=-1;
+            }
+            if(rpm!=null && speed!=null && speed<=1.0 && rpm<1200.0 && ect!=null && ect>=60.0){
+              log.append("КОРРЕЛЯЦИЯ P0507: текущие обороты ").append(String.format(Locale.US,"%.0f",rpm)).append(" об/мин при неподвижном авто и ОЖ ").append(String.format(Locale.US,"%.0f",ect)).append("°C; само текущее значение не подтверждает повышенный ХХ. Сравнить со стоп-кадром и замерами в момент появления кода.\\n");
+            }
+            if(rpm!=null && rpm>=1200.0 && speed!=null && speed<=1.0){
+              log.append("КОРРЕЛЯЦИЯ: RPM повышены на стоящем автомобиле; в этом же замере TPS=").append(valueOrNA(tps)).append("%, STFT=").append(valueOrNA(stft)).append("%, LTFT=").append(valueOrNA(ltft)).append("%, MAF=").append(valueOrNA(maf)).append(" г/с. Эти параметры нужно сопоставить между несколькими циклами; один набор не определяет причину.\\n");
             }
             if(rpm==null)connectionFailures++;
             if(log.length()>140000){
@@ -340,6 +348,14 @@ public class MainActivity extends Activity {
           runOnUiThread(()->{status.setText("Запись поездки остановлена. Скопируй отчёт и отправь его для анализа.");show(report);});
         }
       });
+    }
+    private void addValid(List<Double> values,Double value){if(value!=null&&!Double.isNaN(value)&&!Double.isInfinite(value))values.add(value);}
+    private String seriesSummary(List<Double> values,String unit){
+      if(values==null||values.isEmpty())return "нет данных";
+      double min=Double.POSITIVE_INFINITY,max=Double.NEGATIVE_INFINITY,sum=0;
+      for(double v:values){min=Math.min(min,v);max=Math.max(max,v);sum+=v;}
+      double first=values.get(0),last=values.get(values.size()-1);
+      return String.format(Locale.US,"n=%d; min=%.1f; max=%.1f; среднее=%.1f %s; начало=%.1f; конец=%.1f; изменение=%.1f",values.size(),min,max,sum/values.size(),unit,first,last,last-first);
     }
     private Double parsePidValue(String raw,String pid){
       if(raw==null)return null;
