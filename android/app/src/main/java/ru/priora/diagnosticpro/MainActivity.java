@@ -355,7 +355,7 @@ public class MainActivity extends Activity {
       StringBuilder all=new StringBuilder();
       for(String c:commands.split("\n")){
         c=c.trim();if(c.isEmpty())continue;
-        String answer="";
+        logEvent("TX",c);String answer="";
         for(int attempt=0;attempt<(c.startsWith("AT")?1:3);attempt++){
           ByteArrayOutputStream buf=new ByteArrayOutputStream();
           long started=System.currentTimeMillis(), lastByte=started;
@@ -381,7 +381,7 @@ public class MainActivity extends Activity {
           Thread.sleep(350);
         }
         if(answer.isEmpty())answer="(тайм-аут: нет ответа)";
-        all.append(c).append(" -> ").append(answer).append("\n");
+        logEvent("RX",c+" => "+answer);all.append(c).append(" -> ").append(answer).append("\n");
       }
       return all.toString();
     }
