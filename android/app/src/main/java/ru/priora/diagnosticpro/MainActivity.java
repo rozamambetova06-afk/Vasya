@@ -182,6 +182,7 @@ public class MainActivity extends Activity {
       return at>=0 && h.length()>=at+(pid.equalsIgnoreCase("0C")?8:6);
     }
     private void toggleLiveMonitoring(){
+      if(drivingRecording){status.setText("Сначала остановите запись поездки.");return;}
       if(liveMonitoring){liveMonitoring=false;status.setText("Остановка мониторинга…");return;}
       if(socket==null||!socket.isConnected()){status.setText("Bluetooth не подключён. Сначала подключитесь к ELM327.");return;}
       liveMonitoring=true;
@@ -254,6 +255,7 @@ public class MainActivity extends Activity {
     private void toggleDriveRecording(){
       if(drivingRecording){drivingRecording=false;status.setText("Остановка записи поездки…");return;}
       if(socket==null||!socket.isConnected()){status.setText("Bluetooth не подключён. Сначала подключитесь к ELM327.");return;}
+      if(liveMonitoring)liveMonitoring=false;
       drivingRecording=true;
       getWindow().addFlags(128);
       status.setText("Запись поездки запущена. Телефон во время движения не трогать.");
@@ -329,7 +331,7 @@ public class MainActivity extends Activity {
           logEvent("DRIVE_RECORD_ERROR",e.getClass().getSimpleName()+": "+e.getMessage());
         }finally{
           drivingRecording=false;
-          getWindow().clearFlags(128);
+          runOnUiThread(()->getWindow().clearFlags(128));
           log.append("\nИТОГ ЗАПИСИ\nОкончание: ").append(new Date())
              .append("\nДлительность: ").append((System.currentTimeMillis()-started)/1000).append(" сек.")
              .append("\nКоличество замеров: ").append(samples)
