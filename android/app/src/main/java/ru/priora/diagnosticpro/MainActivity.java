@@ -169,7 +169,7 @@ public class MainActivity extends Activity {
       String h=raw.toUpperCase(Locale.US).replaceAll("[^0-9A-F]","");
       String marker="41"+pid.toUpperCase(Locale.US);
       int at=h.indexOf(marker);
-      return at>=0 && h.length()>=at+6;
+      return at>=0 && h.length()>=at+(pid.equalsIgnoreCase("0C")?8:6);
     }
     private void toggleLiveMonitoring(){
       if(liveMonitoring){liveMonitoring=false;status.setText("Остановка мониторинга…");return;}
@@ -299,6 +299,11 @@ public class MainActivity extends Activity {
         .show();
     }
     private void run(String cmds){if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}status.setText("Выполняется диагностика…");worker.execute(()->{try{String raw=send(cmds);String decoded=decode(raw);report="Priora Diagnostic PRO — отчёт OBD-II\n"+new Date()+"\n"+raw+"\n"+decoded+"\n";runOnUiThread(()->{status.setText("Диагностика завершена. Отчёт готов");show(report);});}catch(Exception e){runOnUiThread(()->status.setText("Ошибка обмена: проверьте соединение и включённое зажигание"));}});}
+    private boolean adapterIdentityValid(String raw){
+      if(raw==null)return false;
+      String u=raw.toUpperCase(Locale.US);
+      return u.contains("ELM327")||u.contains("ELM329");
+    }
     private boolean adapterResponds(String raw){if(raw==null)return false;String u=raw.toUpperCase(Locale.US);return u.contains("-> OK")||u.contains("ELM327")||u.contains("ELM329")||u.contains("OBDII")||u.contains("OBD II")||u.contains("V1.")||u.contains("SEARCHING")||u.contains("AUTO,")||u.contains("ISO ");}
     private String adapterHandshake() throws Exception {
       StringBuilder log=new StringBuilder("Проверка ELM327: ");
@@ -309,46 +314,50 @@ public class MainActivity extends Activity {
     }
     private void checkAdapter(){if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к сопряжённому ELM327");return;}status.setText("Проверка адаптера…");worker.execute(()->{try{String diag=adapterHandshake();String dp=send("ATDP");String text="Priora Diagnostic PRO 2.0 — ТЕСТ АДАПТЕРА\n"+new Date()+"\n"+diag+"\nПротокол: "+dp+"\nЕсли ELM отвечает, но ЭБУ молчит, проверяйте линию диагностики, питание ЭБУ и совместимость протокола.";report=text;runOnUiThread(()->{status.setText(adapterResponds(diag)?"Адаптер отвечает":"Адаптер не отвечает");show(text);});}catch(Exception e){runOnUiThread(()->status.setText("Ошибка проверки адаптера: "+e.getMessage()));}});}
     private String verifyEcuConnection() throws Exception {
-      StringBuilder log=new StringBuilder();
       if(socket==null||!socket.isConnected()||in==null||out==null){
         BluetoothDevice d=connectedDevice;
         if(d==null&&!paired.isEmpty()&&devices.getSelectedItemPosition()>=0)d=paired.get(devices.getSelectedItemPosition());
-        if(d==null)return "Bluetooth-соединение отсутствует и не выбран сопряжённый ELM327. Подключите адаптер через кнопку «Подключиться к ELM327».";
+        if(d==null)return "Bluetooth-соединение отсутствует и не выбран сопряжённый ELM327.";
         BluetoothSocket fresh=null;
         try{
           BluetoothAdapter.getDefaultAdapter().cancelDiscovery();
-          try{fresh=d.createRfcommSocketToServiceRecord(SPP);fresh.connect();}
-          catch(Exception secureError){try{if(fresh!=null)fresh.close();}catch(Exception ignored){}fresh=d.createInsecureRfcommSocketToServiceRecord(SPP);fresh.connect();}
+          try{fresh=d.createInsecureRfcommSocketToServiceRecord(SPP);fresh.connect();}
+          catch(Exception insecureError){try{if(fresh!=null)fresh.close();}catch(Exception ignored){}fresh=d.createRfcommSocketToServiceRecord(SPP);fresh.connect();}
           socket=fresh;connectedDevice=d;in=fresh.getInputStream();out=fresh.getOutputStream();
-          log.append("Bluetooth-соединение восстановлено автоматически.\n");
+          logEvent("BT_CONNECTED","RFCOMM автоматически восстановлен для "+d.getName());
+          send("ATE0");send("ATL0");send("ATS0");send("ATH0");send("ATAT2");
         }catch(Exception reconnectError){
           try{if(fresh!=null)fresh.close();}catch(Exception ignored){}
-          return "Bluetooth-соединение с ELM327 разорвано. Переподключите адаптер и повторите диагностику.";
+          socket=null;in=null;out=null;
+          return "Не удалось восстановить Bluetooth-соединение: "+reconnectError.getMessage();
         }
       }
-      String identity=send("ATI");
-      log.append("Проверка адаптера: ").append(identity).append("\n");
-      if(!adapterResponds(identity))return "Bluetooth-сокет открыт, но ответ ELM327 не подтверждён командой ATI.\n"+log;
-      log.append(send("ATE0")).append(send("ATL0")).append(send("ATS0")).append(send("ATH0")).append(send("ATAT2"));
-      String preferred=workingProtocol;
-      if(preferred!=null&&!preferred.isEmpty()){
-        log.append(send("ATSP"+preferred));
+      // If this app session has already confirmed a working protocol, do not
+      // reset AT settings or force protocol auto-detection before every scan.
+      // Repeated ATSP commands were restarting KWP sessions on some ELM clones.
+      if(workingProtocol!=null&&!workingProtocol.isEmpty()){
         String rpm=send("010C");
-        log.append("Контроль 010C на ранее найденном протоколе: ").append(rpm).append("\n");
         if(positivePid(rpm,"0C"))return "";
+        String identity=send("ATI");
+        String dp=send("ATDP");
+        return "ELM327 identity: "+identity+"\\nТекущий протокол: "+dp+
+          "\\nКонтрольный запрос 010C не получил полный ответ 41 0C XX XX: "+rpm+
+          "\\nСмена протокола автоматически не выполнялась, чтобы не сбрасывать активную KWP-сессию.";
       }
-      log.append(send("ATSP0"));
+      String identity=send("ATI");
+      if(!adapterIdentityValid(identity))
+        return "Bluetooth-сокет открыт, но идентификатор ELM327 не подтверждён командой ATI: "+identity;
+      String dp=send("ATDP");
+      String protocol="0";
+      String p=dp.toUpperCase(Locale.US);
+      if(p.contains("KWP FAST"))protocol="5";
+      else if(p.contains("KWP SLOW")||p.contains("5 BAUD"))protocol="4";
+      send("ATSP"+protocol);
       String rpm=send("010C");
-      log.append("Контроль 010C / AUTO: ").append(rpm).append("\n");
-      if(positivePid(rpm,"0C")){workingProtocol="0";return "";}
-      log.append(send("ATSP4"));
-      rpm=send("010C");
-      log.append("Контроль 010C / KWP SLOW: ").append(rpm).append("\n");
-      if(positivePid(rpm,"0C")){workingProtocol="4";return "";}
-      send("ATSP0");
-      workingProtocol="";
-      return "ELM327 отвечает по Bluetooth, но ЭБУ не вернул полный ответ на обороты двигателя.\n"+log+
-        "Команда OK от адаптера сама по себе не подтверждает связь с ЭБУ: нужен ответ вида 41 0C XX XX. Автоперебор остальных протоколов отключён, чтобы не нарушать инициализацию. Проверьте зажигание, питание и контакт диагностической колодки. Это не доказывает неисправность ЭБУ.";
+      if(positivePid(rpm,"0C")){workingProtocol=protocol;return "";}
+      return "ELM327 отвечает: "+identity+"\\nОпределённый адаптером протокол: "+dp+
+        "\\nПосле выбора протокола "+protocol+" ЭБУ не вернул полный ответ 41 0C XX XX: "+rpm+
+        "\\nДругие протоколы автоматически не перебирались, чтобы не нарушать связь.";
     }
     private void invalidateConnection(String reason){
       liveMonitoring=false;
@@ -396,50 +405,56 @@ public class MainActivity extends Activity {
     }
     private void drainInput() throws Exception {if(in==null)return;while(in.available()>0){in.read();} }
     private synchronized String send(String commands)throws Exception{
-      // Stop immediately if RFCOMM was closed after a Broken pipe.
       if(socket==null||!socket.isConnected()||in==null||out==null)
-        throw new IOException("Bluetooth RFCOMM закрыт. Нажмите «Подключиться к ELM327» и повторите диагностику.");
+        throw new IOException("Bluetooth RFCOMM закрыт. Переподключите ELM327 перед следующим запросом.");
       StringBuilder all=new StringBuilder();
-      for(String c:commands.split("\n")){
+      for(String c:commands.split("\\r?\\n")){
         c=c.trim();if(c.isEmpty())continue;
-        logEvent("TX",c);String answer="";
-        for(int attempt=0;attempt<(c.startsWith("AT")?1:3);attempt++){
+        logEvent("TX",c);
+        String answer="";
+        int maxAttempts=c.startsWith("AT")?1:3;
+        for(int attempt=0;attempt<maxAttempts;attempt++){
           ByteArrayOutputStream buf=new ByteArrayOutputStream();
-          long started=System.currentTimeMillis(), lastByte=started;
-          try{out.write((c+"\r").getBytes("US-ASCII"));out.flush();}catch(IOException writeError){lastAppError="ELM command "+c+" write failed: "+writeError.getClass().getSimpleName()+": "+writeError.getMessage();logEvent("WRITE_ERROR",lastAppError);String previousProtocol=workingProtocol;invalidateConnection(lastAppError);if(!recoveringConnection&&reconnectAndInitialize(previousProtocol)){attempt=-1;continue;}throw new IOException(lastAppError,writeError);}
-          // ELM327 sends a prompt ('>') after a complete response. Do not stop
-          // reading after a short quiet period: KWP FAST may first emit SEARCHING...
-          // and deliver the actual ECU frame later. Stopping early leaves that frame
-          // in the stream, so the next command receives the previous command's reply.
-          long timeout=c.equals("ATZ")||c.equals("ATWS")?8000:(c.startsWith("AT")?5000:12000);
+          long started=System.currentTimeMillis();
           boolean promptReceived=false;
+          try{
+            out.write((c+"\\r").getBytes("US-ASCII"));
+            out.flush();
+          }catch(IOException writeError){
+            lastAppError="ELM command "+c+" write failed: "+writeError.getClass().getSimpleName()+": "+writeError.getMessage();
+            logEvent("WRITE_ERROR",lastAppError);
+            String previousProtocol=workingProtocol;
+            invalidateConnection(lastAppError);
+            if(!recoveringConnection&&reconnectAndInitialize(previousProtocol)){attempt=-1;continue;}
+            throw new IOException(lastAppError,writeError);
+          }
+          long timeout=(c.equals("ATZ")||c.equals("ATWS"))?8000L:(c.startsWith("AT")?5000L:12000L);
           while(System.currentTimeMillis()-started<timeout){
             if(in.available()>0){
               int x=in.read();
               if(x=='>'){promptReceived=true;break;}
-              if(x>=0){buf.write(x);lastByte=System.currentTimeMillis();}
+              if(x>=0)buf.write(x);
             }else{
-              String current=buf.toString("US-ASCII").toUpperCase(Locale.US).replace(" ","");
-              boolean pending=current.matches("(?s).*7F[0-9A-F]{2}78.*");
-              long idle=System.currentTimeMillis()-lastByte;
-              // Fallback for imperfect ELM clones that omit the prompt.
-              long quietLimit=pending?3500:(c.startsWith("AT")?1200:3000);
-              if(buf.size()>0 && idle>quietLimit)break;
-              Thread.sleep(15);
+              Thread.sleep(12);
             }
           }
-          if(!promptReceived && buf.size()==0) {
-            // Preserve the timeout result below; no stale bytes are consumed by
-            // the next command because the complete response was never received.
+          answer=buf.toString("US-ASCII").replace("\\r","\\n").trim();
+          if(!promptReceived){
+            lastAppError="Нет завершающего символа '>' от ELM327 после команды "+c+
+              ". Ответ не считается завершённым; дальнейшие команды остановлены, чтобы не перепутать ответы.";
+            logEvent("RX_TIMEOUT",c+" => "+(answer.isEmpty()?"(нет данных)":answer)+"; "+lastAppError);
+            invalidateConnection(lastAppError);
+            throw new IOException(lastAppError);
           }
-          answer=buf.toString("US-ASCII").replace("\r","\n").trim();
           String compact=answer.toUpperCase(Locale.US).replaceAll("[^0-9A-F]","");
           boolean pending=compact.matches("(?s).*7F[0-9A-F]{2}78.*");
-          if(!pending||attempt==2)break;
+          if(!pending||attempt==maxAttempts-1)break;
+          logEvent("RETRY_PENDING",c+" получил NRC 78 (Response Pending); повтор запроса после завершённого ответа.");
           Thread.sleep(350);
         }
-        if(answer.isEmpty())answer="(тайм-аут: нет ответа)";
-        logEvent("RX",c+" => "+answer);all.append(c).append(" -> ").append(answer).append("\n");
+        if(answer.isEmpty())answer="(пустой ответ; prompt получен)";
+        logEvent("RX",c+" => "+answer);
+        all.append(c).append(" -> ").append(answer).append("\\n");
       }
       return all.toString();
     }
