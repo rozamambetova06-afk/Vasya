@@ -1,6 +1,8 @@
 plugins {
     id 'com.android.application'
 }
+def ciBuildNumber = System.getenv('GITHUB_RUN_NUMBER')?.toInteger() ?: 1
+
 android {
     namespace 'ru.priora.diagnosticpro'
     compileSdk 35
@@ -8,7 +10,7 @@ android {
         applicationId 'ru.priora.diagnosticpro'
         minSdk 23
         targetSdk 28
-        versionCode 1
-        versionName '1.0.0'
+        versionCode ciBuildNumber
+        versionName "2.0.${ciBuildNumber}"
     }
 }
