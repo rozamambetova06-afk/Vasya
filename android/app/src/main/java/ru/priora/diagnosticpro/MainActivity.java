@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
     private static final UUID SPP=UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
     private BluetoothSocket socket; private InputStream in; private OutputStream out; private BluetoothDevice connectedDevice; private String workingProtocol="";
     private Spinner devices; private TextView status,result; private String report=""; private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private List<BluetoothDevice> paired=new ArrayList<>(); private volatile boolean liveMonitoring=false; private volatile String lastAppError=""; private String developerReport=""; private final StringBuilder eventLog=new StringBuilder(); private long eventSeq=0;
+    private List<BluetoothDevice> paired=new ArrayList<>(); private volatile boolean liveMonitoring=false; private volatile String lastAppError=""; private boolean recoveringConnection=false; private String developerReport=""; private final StringBuilder eventLog=new StringBuilder(); private long eventSeq=0;
     public void onCreate(Bundle b){super.onCreate(b);ui();if(Build.VERSION.SDK_INT>=31&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},10);refresh();}
     private TextView label(String s,int z){TextView t=new TextView(this);t.setText(s);t.setTextSize(z);t.setPadding(0,12,0,12);return t;}
     private void btn(LinearLayout l,String s,View.OnClickListener c){Button b=new Button(this);b.setText(s);b.setOnClickListener(c);l.addView(b);}
@@ -357,6 +357,43 @@ public class MainActivity extends Activity {
       logEvent("BT_DISCONNECTED","RFCOMM invalidated: "+reason);
       runOnUiThread(()->status.setText("Bluetooth-соединение потеряно. Переподключитесь к ELM327."));
     }
+    private boolean reconnectAndInitialize(String protocol){
+      if(recoveringConnection||connectedDevice==null)return false;
+      recoveringConnection=true;
+      BluetoothSocket fresh=null;
+      try{
+        logEvent("BT_RECOVERY","Обнаружен разрыв RFCOMM; выполняется автоматическое переподключение.");
+        BluetoothAdapter adapter=BluetoothAdapter.getDefaultAdapter();
+        if(adapter!=null)adapter.cancelDiscovery();
+        try{fresh=connectedDevice.createInsecureRfcommSocketToServiceRecord(SPP);fresh.connect();}
+        catch(Exception insecureError){
+          try{if(fresh!=null)fresh.close();}catch(Exception ignored){}
+          fresh=connectedDevice.createRfcommSocketToServiceRecord(SPP);fresh.connect();
+        }
+        socket=fresh;in=fresh.getInputStream();out=fresh.getOutputStream();
+        Thread.sleep(700);drainInput();
+        String reset=send("ATZ");
+        Thread.sleep(700);drainInput();
+        String identity=send("ATI");
+        if(!adapterResponds(identity))throw new IOException("ELM327 не ответил после повторного подключения: "+identity);
+        send("ATE0");send("ATL0");send("ATS0");send("ATH0");send("ATAT2");
+        String p=(protocol==null||protocol.isEmpty())?"0":protocol;
+        send("ATSP"+p);
+        workingProtocol=protocol==null?"":protocol;
+        lastAppError="";
+        logEvent("BT_RECOVERED","RFCOMM восстановлен; ATI -> "+identity+"; ATZ -> "+reset+"; протокол -> "+p);
+        runOnUiThread(()->status.setText("Bluetooth восстановлен. ELM327 готов к диагностике."));
+        return true;
+      }catch(Exception recoveryError){
+        lastAppError="automatic reconnect: "+recoveryError.getClass().getSimpleName()+": "+recoveryError.getMessage();
+        logEvent("BT_RECOVERY_FAILED",lastAppError);
+        try{if(fresh!=null)fresh.close();}catch(Exception ignored){}
+        BluetoothSocket old=socket;socket=null;in=null;out=null;workingProtocol="";
+        try{if(old!=null)old.close();}catch(Exception ignored){}
+        runOnUiThread(()->status.setText("ELM327 отключён. Нажмите «Подключиться к ELM327»."));
+        return false;
+      }finally{recoveringConnection=false;}
+    }
     private void drainInput() throws Exception {if(in==null)return;while(in.available()>0){in.read();} }
     private synchronized String send(String commands)throws Exception{
       // Stop immediately if RFCOMM was closed after a Broken pipe.
@@ -369,7 +406,7 @@ public class MainActivity extends Activity {
         for(int attempt=0;attempt<(c.startsWith("AT")?1:3);attempt++){
           ByteArrayOutputStream buf=new ByteArrayOutputStream();
           long started=System.currentTimeMillis(), lastByte=started;
-          try{out.write((c+"\r").getBytes("US-ASCII"));out.flush();}catch(IOException writeError){lastAppError="ELM command "+c+" write failed: "+writeError.getClass().getSimpleName()+": "+writeError.getMessage();logEvent("WRITE_ERROR",lastAppError);invalidateConnection(lastAppError);throw new IOException(lastAppError,writeError);}
+          try{out.write((c+"\r").getBytes("US-ASCII"));out.flush();}catch(IOException writeError){lastAppError="ELM command "+c+" write failed: "+writeError.getClass().getSimpleName()+": "+writeError.getMessage();logEvent("WRITE_ERROR",lastAppError);String previousProtocol=workingProtocol;invalidateConnection(lastAppError);if(!recoveringConnection&&reconnectAndInitialize(previousProtocol)){return send(commands);}throw new IOException(lastAppError,writeError);}
           long timeout=c.equals("ATZ")||c.equals("ATWS")?7000:(c.startsWith("AT")?3000:6500);
           while(System.currentTimeMillis()-started<timeout){
             if(in.available()>0){
