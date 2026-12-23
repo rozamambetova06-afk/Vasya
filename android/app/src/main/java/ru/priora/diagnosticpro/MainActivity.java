@@ -196,7 +196,7 @@ public class MainActivity extends Activity {
             if(!positivePid(rpm,"0C")){
               // Only on a failed ECU request, identify the adapter with ATI.
               String identity=send("ATI");
-              boolean elmOk=adapterResponds(identity);
+              boolean elmOk=adapterIdentityValid(identity);
               cycle.append("Проверка адаптера (ATI): ").append(identity).append("\n");
               if(!elmOk){
                 cycle.append("СОСТОЯНИЕ: Bluetooth-сокет открыт, но ответ ELM327 не подтверждён командой ATI. ЭБУ не опрашивался повторно.\n");
