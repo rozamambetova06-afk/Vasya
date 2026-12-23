@@ -348,7 +348,8 @@ public class MainActivity extends Activity {
       return "ELM327 отвечает по Bluetooth, но ЭБУ не вернул полный ответ на обороты двигателя.\n"+log+
         "Команда OK от адаптера сама по себе не подтверждает связь с ЭБУ: нужен ответ вида 41 0C XX XX. Автоперебор остальных протоколов отключён, чтобы не нарушать инициализацию. Проверьте зажигание, питание и контакт диагностической колодки. Это не доказывает неисправность ЭБУ.";
     }
-    private void drainInput() throws Exception {if(in==null)return;while(in.available()>0){in.read();} }\n    private String send(String commands)throws Exception{
+    private void drainInput() throws Exception {if(in==null)return;while(in.available()>0){in.read();} }
+    private String send(String commands)throws Exception{
       StringBuilder all=new StringBuilder();
       for(String c:commands.split("\n")){
         c=c.trim();if(c.isEmpty())continue;
