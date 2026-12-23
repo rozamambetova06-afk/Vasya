@@ -258,7 +258,8 @@ public class MainActivity extends Activity {
       status.setText("Запись поездки запущена. Телефон во время движения не трогать.");
       worker.execute(()->{
         StringBuilder log=new StringBuilder();
-        int samples=0, idleHighCount=0, idleRiseEvents=0, connectionFailures=0;
+        int samples=0, idleHighCount=0, idleRiseEvents=0, connectionFailures=0, ectRoadDropEvents=0;
+        double highestEct=Double.NaN, lowestRoadEct=Double.NaN, lastRoadEct=Double.NaN; boolean warmSeen=false;
         double previousIdleRpm=-1;
         List<Double> rpmHistory=new ArrayList<>(), ectHistory=new ArrayList<>(), tpsHistory=new ArrayList<>(), stftHistory=new ArrayList<>(), ltftHistory=new ArrayList<>(), mafHistory=new ArrayList<>(), voltageHistory=new ArrayList<>();
         long started=System.currentTimeMillis();
@@ -294,6 +295,18 @@ public class MainActivity extends Activity {
                .append("; LTFT=").append(valueOrNA(ltft)).append("; LOAD=").append(valueOrNA(load))
                .append("; VOLT=").append(valueOrNA(volts)).append("\n")
                .append(raw).append("\n");
+            if(ect!=null){ if(Double.isNaN(highestEct)||ect>highestEct)highestEct=ect; if(ect>=80.0)warmSeen=true; }
+            if(speed!=null && speed>=50.0 && ect!=null){
+              if(Double.isNaN(lowestRoadEct)||ect<lowestRoadEct)lowestRoadEct=ect;
+              if(!Double.isNaN(lastRoadEct)&&lastRoadEct-ect>=8.0){
+                ectRoadDropEvents++;
+                log.append("ТЕМПЕРАТУРНОЕ СОБЫТИЕ: ОЖ упала на ").append(String.format(Locale.US,"%.0f",lastRoadEct-ect)).append("°C между замерами при скорости >=50 км/ч (предыдущее ").append(String.format(Locale.US,"%.0f",lastRoadEct)).append("°C, текущее ").append(String.format(Locale.US,"%.0f",ect)).append("°C). Проверить датчик и термостат; событие не доказывает неисправность детали.\\n");
+              }
+              lastRoadEct=ect;
+            }
+            if(warmSeen && speed!=null && speed>=50.0 && ect!=null && ect<=60.0){
+              log.append("ГИПОТЕЗА ОХЛАЖДЕНИЯ В ДОРОГЕ: двигатель ранее достиг >=80°C, сейчас при скорости >=50 км/ч ОЖ <=60°C. Возможен термостат, не закрывающийся/открывающийся слишком рано, либо ошибка измерения температуры. Проверить прогрев и патрубки, сверить OBD с независимым термометром; гипотеза не подтверждена.\\n");
+            }
             if(rpm!=null && speed!=null && speed<=1.0){
               if(rpm>=1200.0){
                 idleHighCount++;
