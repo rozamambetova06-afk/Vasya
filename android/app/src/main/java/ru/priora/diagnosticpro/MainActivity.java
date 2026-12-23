@@ -350,7 +350,14 @@ public class MainActivity extends Activity {
       return "ELM327 отвечает по Bluetooth, но ЭБУ не вернул полный ответ на обороты двигателя.\n"+log+
         "Команда OK от адаптера сама по себе не подтверждает связь с ЭБУ: нужен ответ вида 41 0C XX XX. Автоперебор остальных протоколов отключён, чтобы не нарушать инициализацию. Проверьте зажигание, питание и контакт диагностической колодки. Это не доказывает неисправность ЭБУ.";
     }
-    private void invalidateConnection(String reason){\n      liveMonitoring=false;\n      BluetoothSocket old=socket; socket=null; in=null; out=null; workingProtocol="";\n      try{if(old!=null)old.close();}catch(Exception ignored){}\n      logEvent("BT_DISCONNECTED","RFCOMM invalidated: "+reason);\n      runOnUiThread(()->status.setText("Bluetooth-соединение потеряно. Переподключитесь к ELM327."));\n    }\n    private void drainInput() throws Exception {if(in==null)return;while(in.available()>0){in.read();} }
+    private void invalidateConnection(String reason){
+      liveMonitoring=false;
+      BluetoothSocket old=socket; socket=null; in=null; out=null; workingProtocol="";
+      try{if(old!=null)old.close();}catch(Exception ignored){}
+      logEvent("BT_DISCONNECTED","RFCOMM invalidated: "+reason);
+      runOnUiThread(()->status.setText("Bluetooth-соединение потеряно. Переподключитесь к ELM327."));
+    }
+    private void drainInput() throws Exception {if(in==null)return;while(in.available()>0){in.read();} }
     private synchronized String send(String commands)throws Exception{
       // Stop immediately if RFCOMM was closed after a Broken pipe.
       if(socket==null||!socket.isConnected()||in==null||out==null)
