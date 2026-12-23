@@ -160,8 +160,8 @@ public class MainActivity extends Activity {
       if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
       status.setText("Проверка связи с ELM327 и ЭБУ перед диагностикой…");
       worker.execute(()->{try{
-        String connectionProblem=verifyEcuConnection();
-        if(!connectionProblem.isEmpty()){String failed="Priora Diagnostic PRO — ПРОВЕРКА ПОДКЛЮЧЕНИЯ\n"+new Date()+"\n"+connectionProblem+"\nОпрос остановлен: команды к ЭБУ не отправлялись пачкой, чтобы не заполнять отчёт ошибками UNABLE TO CONNECT. Включённого зажигания обычно достаточно; двигатель запускать для обычной диагностики не требуется.";report=failed;runOnUiThread(()->{status.setText("Нет связи с ЭБУ. Проверьте адаптер и подключение.");show(failed);});return;}
+        String identity=send("ATI");
+        String protocolInfo=send("ATDP");
         String commands="ATDP\n0100\n0120\n0140\n0160\n0101\n03\n07\n0A\n0103\n0104\n0105\n0106\n0107\n0108\n0109\n010B\n010C\n010D\n010E\n010F\n0110\n0111\n0114\n0115\n011C\n012F\n0142\n0146\n015C\n0202\n0205\n020C\n020D\n020F\n020B\n0600\n0601\n0602\n0902\n0904\n0906";
         String raw=send(commands);
         String decoded=decode(raw);
@@ -202,41 +202,26 @@ public class MainActivity extends Activity {
             StringBuilder cycle=new StringBuilder();
             // Do not use bare AT as a liveness test: many ELM327 clones return "?" to it.
             // First ask the ECU for RPM; this is the meaningful end-to-end check.
-            String rpm=send("010C");
-            cycle.append("Проверка ответа ЭБУ (010C): ").append(rpm).append("\n");
-            if(!positivePid(rpm,"0C")){
-              // Only on a failed ECU request, identify the adapter with ATI.
-              String identity=send("ATI");
-              boolean elmOk=adapterIdentityValid(identity);
-              cycle.append("Проверка адаптера (ATI): ").append(identity).append("\n");
-              if(!elmOk){
-                cycle.append("СОСТОЯНИЕ: Bluetooth-сокет открыт, но ответ ELM327 не подтверждён командой ATI. ЭБУ не опрашивался повторно.\n");
-                log.append("\n--- Цикл ").append(++samples).append(" / ").append(stamp).append(" ---\n").append(cycle);
-                report=log.toString();
-                final int count=samples;
-                runOnUiThread(()->{if(liveMonitoring)status.setText("Мониторинг: "+count+" циклов. Нет подтверждённого ответа адаптера.");});
-                Thread.sleep(5000);
-                continue;
-              }
-              failedEcu++;
-              cycle.append("ELM327 отвечает; повторяем запрос ЭБУ без принудительной смены протокола.\n");
-              Thread.sleep(350);
-              rpm=send("010C");
-              cycle.append("Повторный запрос 010C: ").append(rpm).append("\n");
-            }else failedEcu=0;
-            if(positivePid(rpm,"0C")){
-              String rest=send("010D\n0105\n0111\n0104\n0106\n0107\n0142");
-              cycle.append(rest).append(decode(rpm+"\n"+rest));
-              cycle.append("СОСТОЯНИЕ: ELM327 отвечает; ЭБУ двигателя отвечает положительно.\n");
+            String identity=send("ATI");
+            cycle.append("Проверка адаптера (ATI): ").append(identity).append("\n");
+            boolean elmOk=adapterIdentityValid(identity);
+            String allPids=send("0100\n0101\n03\n010C\n010D\n0105\n0111\n0104\n0106\n0107\n0142");
+            cycle.append(allPids).append(decode(allPids));
+            boolean ecuOk=hasAnyEcuFrame(allPids);
+            if(ecuOk)failedEcu=0;else failedEcu++;
+            if(elmOk&&ecuOk){
+              cycle.append("СОСТОЯНИЕ: ELM327 и ЭБУ отвечают хотя бы на часть запросов. NO DATA по отдельным PID не останавливает цикл.\n");
+            }else if(elmOk){
+              cycle.append("СОСТОЯНИЕ: ELM327 отвечает, но ни один проверочный запрос не дал распознаваемого ответа ЭБУ. Все сырые ответы сохранены; диагностика не прерывается из-за отсутствия RPM.\n");
+              if(failedEcu>=3)cycle.append("Подсказка: несколько циклов без ответа ЭБУ. Проверьте питание/массу ЭБУ, диагностическую линию, контакт колодки и настройки протокола.\n");
             }else{
-              cycle.append("СОСТОЯНИЕ: ELM327 отвечает, но ЭБУ не дал положительный ответ на 010C после повторного запроса. Это проблема/ограничение обмена, а не доказанная неисправность двигателя. Остальные PID в этом цикле пропущены.\n");
-              if(failedEcu>=3)cycle.append("Подсказка: три неудачных цикла. Проверьте питание адаптера, контакт диагностической колодки, массу, зажигание и совместимость ELM327.\n");
+              cycle.append("СОСТОЯНИЕ: идентификатор ELM327 не подтверждён. Сырые ответы сохранены; проверьте адаптер и Bluetooth.\n");
             }
             log.append("\n--- Цикл ").append(++samples).append(" / ").append(stamp).append(" ---\n").append(cycle);
             if(log.length()>45000)log.delete(0,log.length()-35000);
             report=log.toString();
             final int count=samples;
-            final String state=positivePid(rpm,"0C")?"ELM327 и ЭБУ отвечают":"ELM327 отвечает; нет ответа ЭБУ";
+            final String state=hasAnyEcuFrame(allPids)?"ЭБУ отвечает на часть запросов":"нет распознанного ответа ЭБУ";
             runOnUiThread(()->{if(liveMonitoring)status.setText("Мониторинг: "+count+" циклов. "+state+".");});
             if(!liveMonitoring)break;
             Thread.sleep(2500);
@@ -473,32 +458,32 @@ public class MainActivity extends Activity {
           return "Не удалось восстановить Bluetooth-соединение: "+reconnectError.getMessage();
         }
       }
-      // If this app session has already confirmed a working protocol, do not
-      // reset AT settings or force protocol auto-detection before every scan.
-      // Repeated ATSP commands were restarting KWP sessions on some ELM clones.
-      if(workingProtocol!=null&&!workingProtocol.isEmpty()){
-        String rpm=send("010C");
-        if(positivePid(rpm,"0C"))return "";
-        String identity=send("ATI");
-        String dp=send("ATDP");
-        return "ELM327 identity: "+identity+"\nТекущий протокол: "+dp+
-          "\nКонтрольный запрос 010C не получил полный ответ 41 0C XX XX: "+rpm+
-          "\nСмена протокола автоматически не выполнялась, чтобы не сбрасывать активную KWP-сессию.";
-      }
+      // Do not use RPM (010C) as the sole ECU liveness test.
+      // Some ECU/ELM combinations intermittently omit one PID while answering others.
+      // Preserve the current protocol and probe several independent standard requests.
       String identity=send("ATI");
       if(!adapterIdentityValid(identity))
         return "Bluetooth-сокет открыт, но идентификатор ELM327 не подтверждён командой ATI: "+identity;
       String dp=send("ATDP");
-      String protocol="0";
-      String p=dp.toUpperCase(Locale.US);
-      if(p.contains("KWP FAST"))protocol="5";
-      else if(p.contains("KWP SLOW")||p.contains("5 BAUD"))protocol="4";
-      send("ATSP"+protocol);
-      String rpm=send("010C");
-      if(positivePid(rpm,"0C")){workingProtocol=protocol;return "";}
-      return "ELM327 отвечает: "+identity+"\nОпределённый адаптером протокол: "+dp+
-        "\nПосле выбора протокола "+protocol+" ЭБУ не вернул полный ответ 41 0C XX XX: "+rpm+
-        "\nДругие протоколы автоматически не перебирались, чтобы не нарушать связь.";
+      String probes=send("0100\n0101\n0105\n010C\n03");
+      boolean ecuAnswered=hasAnyEcuFrame(probes);
+      if(ecuAnswered){
+        logEvent("ECU_PROBE","ЭБУ ответил хотя бы на один из запросов 0100/0101/0105/010C/03; одиночный NO DATA не блокирует диагностику.");
+        return "";
+      }
+      return "ELM327 отвечает: "+identity+"\nТекущий протокол: "+dp+
+        "\nНи один контрольный запрос 0100/0101/0105/010C/03 не вернул распознаваемый ответ ЭБУ. Сырые ответы:\n"+probes+
+        "\nДиагностика всё равно должна сохранить эти ответы; отсутствие RPM не доказывает отсутствие связи по всем PID.";
+    }
+    private boolean hasAnyEcuFrame(String raw){
+      if(raw==null)return false;
+      for(String line:raw.split("\\r?\\n")){
+        String[] parts=line.split("->",2);
+        if(parts.length!=2)continue;
+        String h=parts[1].toUpperCase(Locale.US).replaceAll("[^0-9A-F]","");
+        if(h.matches("(?s).*(41[0-9A-F]{2}[0-9A-F]{2,}|43[0-9A-F]{4,}|47[0-9A-F]{4,}|4A[0-9A-F]{4,}|7F[0-9A-F]{4}).*"))return true;
+      }
+      return false;
     }
     private void invalidateConnection(String reason){
       liveMonitoring=false;
