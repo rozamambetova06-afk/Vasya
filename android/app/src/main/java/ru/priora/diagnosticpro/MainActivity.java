@@ -536,35 +536,35 @@ public class MainActivity extends Activity {
       status.setText("Создание технического отчёта…");
       worker.execute(()->{
         StringBuilder b=new StringBuilder();
-        b.append("PRIОRA DIAGNOSTIC PRO 2.0 — ТЕХНИЧЕСКИЙ ОТЧЁТ ДЛЯ АНАЛИЗА CHATGPT\\n")
-         .append("Время: ").append(new Date()).append("\\n")
-         .append("Android: ").append(Build.VERSION.RELEASE).append(" / SDK ").append(Build.VERSION.SDK_INT).append("\\n")
-         .append("Bluetooth permission: ").append(Build.VERSION.SDK_INT<31||checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED?"разрешено":"нет разрешения").append("\\n")
-         .append("Сопряжённых Bluetooth устройств: ").append(paired.size()).append("\\n");
-        for(BluetoothDevice d:paired){try{b.append("Устройство: ").append(d.getName()).append(" / ").append(d.getAddress()).append("\\n");}catch(Exception e){b.append("Ошибка чтения Bluetooth устройства: ").append(e).append("\\n");}}
-        b.append("Выбрано: ").append(devices.getSelectedItem()==null?"ничего":devices.getSelectedItem().toString()).append("\\n")
-         .append("Socket: ").append(socket!=null&&socket.isConnected()?"CONNECTED":"NOT CONNECTED").append("\\n")
-         .append("Подключённое устройство: ").append(connectedDevice==null?"null":connectedDevice.getName()+" / "+connectedDevice.getAddress()).append("\\n")
-         .append("Потоки: ").append(in!=null?"InputStream есть":"InputStream null").append(" / ").append(out!=null?"OutputStream есть":"OutputStream null").append("\\n")
-         .append("Протокол: ").append(workingProtocol.isEmpty()?"не подтверждён":workingProtocol).append("\\n")
-         .append("Live monitoring: ").append(liveMonitoring).append("\\n")
-         .append("Последняя ошибка: ").append(lastAppError.isEmpty()?"не записана":lastAppError).append("\\n\\n");
+        b.append("PRIОRA DIAGNOSTIC PRO 2.0 — ТЕХНИЧЕСКИЙ ОТЧЁТ ДЛЯ АНАЛИЗА CHATGPT\n")
+         .append("Время: ").append(new Date()).append("\n")
+         .append("Android: ").append(Build.VERSION.RELEASE).append(" / SDK ").append(Build.VERSION.SDK_INT).append("\n")
+         .append("Bluetooth permission: ").append(Build.VERSION.SDK_INT<31||checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED?"разрешено":"нет разрешения").append("\n")
+         .append("Сопряжённых Bluetooth устройств: ").append(paired.size()).append("\n");
+        for(BluetoothDevice d:paired){try{b.append("Устройство: ").append(d.getName()).append(" / ").append(d.getAddress()).append("\n");}catch(Exception e){b.append("Ошибка чтения Bluetooth устройства: ").append(e).append("\n");}}
+        b.append("Выбрано: ").append(devices.getSelectedItem()==null?"ничего":devices.getSelectedItem().toString()).append("\n")
+         .append("Socket: ").append(socket!=null&&socket.isConnected()?"CONNECTED":"NOT CONNECTED").append("\n")
+         .append("Подключённое устройство: ").append(connectedDevice==null?"null":connectedDevice.getName()+" / "+connectedDevice.getAddress()).append("\n")
+         .append("Потоки: ").append(in!=null?"InputStream есть":"InputStream null").append(" / ").append(out!=null?"OutputStream есть":"OutputStream null").append("\n")
+         .append("Протокол: ").append(workingProtocol.isEmpty()?"не подтверждён":workingProtocol).append("\n")
+         .append("Live monitoring: ").append(liveMonitoring).append("\n")
+         .append("Последняя ошибка: ").append(lastAppError.isEmpty()?"не записана":lastAppError).append("\n\n");
         if(socket!=null&&socket.isConnected()&&in!=null&&out!=null){
-          try{b.append("---- КОРОТКИЙ ОПРОС (КОМАНДЫ ПО ОДНОЙ) ----\\n");
+          try{b.append("---- КОРОТКИЙ ОПРОС (КОМАНДЫ ПО ОДНОЙ) ----\n");
           try {
-            b.append("ATI -> ").append(send("ATI")).append("\\n");
-            b.append("ATDP -> ").append(send("ATDP")).append("\\n");
-            b.append("010C -> ").append(send("010C")).append("\\n");
-            b.append("03 -> ").append(send("03")).append("\\n");
+            b.append("ATI -> ").append(send("ATI")).append("\n");
+            b.append("ATDP -> ").append(send("ATDP")).append("\n");
+            b.append("010C -> ").append(send("010C")).append("\n");
+            b.append("03 -> ").append(send("03")).append("\n");
           } catch(Exception pollError) {
             lastAppError="technical report poll: "+pollError.getClass().getName()+": "+pollError.getMessage();
             logEvent("REPORT_POLL_ERROR",lastAppError);
-            b.append("Опрос остановлен после ошибки канала; не отправляю команды дальше по закрытому сокету.\\nОшибка: ").append(lastAppError).append("\\n");
+            b.append("Опрос остановлен после ошибки канала; не отправляю команды дальше по закрытому сокету.\nОшибка: ").append(lastAppError).append("\n");
           }}
-          catch(Exception e){lastAppError="technical report poll: "+e.getClass().getName()+": "+e.getMessage();b.append("Исключение опроса: ").append(lastAppError).append("\\n");}
-        }else b.append("Опрос не выполнен: активного Bluetooth socket нет.\\n");
-        b.append("\\n---- ПОСЛЕДНИЙ ОТЧЁТ ПРИЛОЖЕНИЯ ----\\n").append(report.isEmpty()?"Отчёт ещё не сформирован.":report)
-         .append("\\n\\nЭтот отчёт показывает состояние приложения и реальные ответы адаптера; не является диагнозом автомобиля.\\n\\n---- ЖИВОЙ ЖУРНАЛ СОБЫТИЙ ----\\n").append(getEventLog());
+          catch(Exception e){lastAppError="technical report poll: "+e.getClass().getName()+": "+e.getMessage();b.append("Исключение опроса: ").append(lastAppError).append("\n");}
+        }else b.append("Опрос не выполнен: активного Bluetooth socket нет.\n");
+        b.append("\n---- ПОСЛЕДНИЙ ОТЧЁТ ПРИЛОЖЕНИЯ ----\n").append(report.isEmpty()?"Отчёт ещё не сформирован.":report)
+         .append("\n\nЭтот отчёт показывает состояние приложения и реальные ответы адаптера; не является диагнозом автомобиля.\n\n---- ЖИВОЙ ЖУРНАЛ СОБЫТИЙ ----\n").append(getEventLog());
         developerReport=b.toString();
         runOnUiThread(()->{status.setText("Технический отчёт создан. Нажми «Копировать технический отчёт».");show(developerReport);});
       });
