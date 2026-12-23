@@ -39,6 +39,8 @@ public class MainActivity extends Activity {
       btn(l,"Подключиться к ELM327",v->connect());
       l.addView(label("ДИАГНОСТИКА",20));
       btn(l,"ПОЛНАЯ ДИАГНОСТИКА",v->runFullDiagnostic());
+      btn(l,"РАСШИРЕННЫЙ АНАЛИЗ ДАТЧИКОВ",v->runAdvancedAnalysis());
+      btn(l,"ОПРЕДЕЛИТЬ ЭБУ / ПРОТОКОЛ",v->identifyEcu());
       btn(l,"Начать / остановить Live Data",v->toggleLiveMonitoring());
       btn(l,"ЗАПИСЬ ПОЕЗДКИ: СТАРТ / СТОП",v->toggleDriveRecording());
       btn(l,"Очистить ошибки ЭБУ",v->confirmClearCodes());
@@ -165,7 +167,7 @@ public class MainActivity extends Activity {
         String commands="ATDP\n0100\n0120\n0140\n0160\n0101\n03\n07\n0A\n0103\n0104\n0105\n0106\n0107\n0108\n0109\n010B\n010C\n010D\n010E\n010F\n0110\n0111\n0114\n0115\n011C\n012F\n0142\n0146\n015C\n0202\n0205\n020C\n020D\n020F\n020B\n0600\n0601\n0602\n0902\n0904\n0906";
         String raw=send(commands);
         String decoded=decode(raw);
-        String full="Priora Diagnostic PRO — ПОЛНЫЙ ОБЩИЙ ОТЧЁТ OBD-II\n"+new Date()+"\nАвтомобиль: LADA Priora 1.6 8V (по данным владельца; ЭБУ и прошивка требуют идентификации)\nПримечание: собраны стандартные OBD-II ответы; фирменные блоки и неподдерживаемые PID не доступны через каждый ELM327.\n\nСЫРЫЕ ДАННЫЕ:\n"+raw+"\n"+decoded+"\n\n"+DiagnosisEngine.analyze(raw)+"\nПроверки 0100/0120/0140/0160 показывают поддерживаемые диапазоны PID. NO DATA/пустой ответ означает отсутствие ответа на конкретный запрос, а не доказанную поломку.";
+        String full="Priora Diagnostic PRO — ПОЛНЫЙ ОБЩИЙ ОТЧЁТ OBD-II\n"+new Date()+"\nELM327 ATI: "+identity+"\nПротокол ATDP: "+protocolInfo+"\nАвтомобиль: LADA Priora 1.6 8V (по данным владельца; ЭБУ и прошивка требуют идентификации)\nПримечание: собраны стандартные OBD-II ответы; фирменные блоки и неподдерживаемые PID не доступны через каждый ELM327.\n\nСЫРЫЕ ДАННЫЕ:\n"+raw+"\n"+decoded+"\n\n"+DiagnosisEngine.analyze(raw)+"\nПроверки 0100/0120/0140/0160 показывают поддерживаемые диапазоны PID. NO DATA/пустой ответ означает отсутствие ответа на конкретный запрос, а не доказанную поломку.";
         report=full;runOnUiThread(()->{status.setText("Полная диагностика завершена. Скопируй общий отчёт.");show(full);});
       }catch(Exception e){runOnUiThread(()->status.setText("Ошибка полной диагностики: проверьте соединение и зажигание."));}});
     }
