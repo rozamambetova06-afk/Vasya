@@ -539,6 +539,7 @@ public class MainActivity extends Activity {
         b.append("PRIОRA DIAGNOSTIC PRO 2.0 — ТЕХНИЧЕСКИЙ ОТЧЁТ ДЛЯ АНАЛИЗА CHATGPT\n")
          .append("Время: ").append(new Date()).append("\n")
          .append("Android: ").append(Build.VERSION.RELEASE).append(" / SDK ").append(Build.VERSION.SDK_INT).append("\n")
+         .append("Версия приложения: ").append(BuildConfig.VERSION_NAME).append(" (build ").append(BuildConfig.VERSION_CODE).append(")").append("\n")
          .append("Bluetooth permission: ").append(Build.VERSION.SDK_INT<31||checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED?"разрешено":"нет разрешения").append("\n")
          .append("Сопряжённых Bluetooth устройств: ").append(paired.size()).append("\n");
         for(BluetoothDevice d:paired){try{b.append("Устройство: ").append(d.getName()).append(" / ").append(d.getAddress()).append("\n");}catch(Exception e){b.append("Ошибка чтения Bluetooth устройства: ").append(e).append("\n");}}
