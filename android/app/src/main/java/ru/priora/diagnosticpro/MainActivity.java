@@ -74,19 +74,28 @@ public class MainActivity extends Activity {
         socket=s;connectedDevice=d;in=s.getInputStream();out=s.getOutputStream();
         logEvent("BT_CONNECTED","RFCOMM socket открыт: "+d.getName()+" / "+d.getAddress());
         drainInput();
+        // Восстановлена прежняя схема: сброс адаптера при новом соединении, AUTO сначала.
+        // Не фиксировать KWP FAST до подтверждения ответа ЭБУ.
+        String reset=send("ATZ");
         String identity=send("ATI");
         if(!adapterIdentityValid(identity))throw new IOException("ELM не вернул идентификатор на ATI. Ответ: "+identity);
-        StringBuilder init=new StringBuilder("Bluetooth SPP: подключено к ").append(d.getName()).append(" / ").append(d.getAddress()).append("\\nATI -> ").append(identity).append("\\n");
-        String[] setup={"ATE0","ATL0","ATS0","ATH0","ATAT1","ATST32","ATSP5"};
+        StringBuilder init=new StringBuilder("Bluetooth SPP: подключено к ").append(d.getName()).append(" / ").append(d.getAddress()).append("\\nATZ -> ").append(reset).append("\\nATI -> ").append(identity).append("\\n");
+        String[] setup={"ATE0","ATL0","ATS0","ATH0","ATAT1","ATST64","ATSP0"};
         for(String cmd:setup)init.append(send(cmd));
         String rpm=send("010C");
-        init.append("Проверка RPM 010C / KWP FAST -> ").append(rpm);
+        init.append("Проверка RPM 010C / AUTO -> ").append(rpm);
         if(positivePid(rpm,"0C")){
-          workingProtocol="5";init.append("\\nЭБУ подтвердил KWP FAST полным ответом 41 0C XX XX.");
+          workingProtocol="0";init.append("\\nЭБУ подтвердил обмен на AUTO (полный ответ 41 0C XX XX).");
         }else{
-          String auto=send("ATSP0");String pid=send("0100");init.append("\\nATSP0 -> ").append(auto).append("Проверка поддерживаемых PID 0100 / AUTO -> ").append(pid);
-          if(hasEcuReply(pid)){workingProtocol="0";init.append("\\nЭБУ отвечает на AUTO.");}
-          else{String slow=send("ATSP4");String retry=send("010C");init.append("\\nATSP4 -> ").append(slow).append("Проверка RPM 010C / KWP SLOW -> ").append(retry);if(positivePid(retry,"0C")){workingProtocol="4";init.append("\\nЭБУ подтвердил KWP SLOW.");}else{workingProtocol="";send("ATSP5");init.append("\\nELM отвечает, связь с ЭБУ не подтверждена. Не считать это неисправностью автомобиля.");}}
+          String fast=send("ATSP5");String retry=send("010C");
+          init.append("\\nATSP5 -> ").append(fast).append("Проверка RPM 010C / KWP FAST -> ").append(retry);
+          if(positivePid(retry,"0C")){workingProtocol="5";init.append("\\nЭБУ подтвердил KWP FAST.");}
+          else{
+            String slow=send("ATSP4");String retrySlow=send("010C");
+            init.append("\\nATSP4 -> ").append(slow).append("Проверка RPM 010C / KWP SLOW -> ").append(retrySlow);
+            if(positivePid(retrySlow,"0C")){workingProtocol="4";init.append("\\nЭБУ подтвердил KWP SLOW.");}
+            else{workingProtocol="";send("ATSP0");init.append("\\nELM отвечает, связь с ЭБУ не подтверждена. Не считать это неисправностью автомобиля.");}
+          }
         }
         String finalText=init.toString();
         runOnUiThread(()->{status.setText(workingProtocol.isEmpty()?"Адаптер подключён; связь с ЭБУ не подтверждена":"Адаптер и ЭБУ отвечают");show(finalText);});
