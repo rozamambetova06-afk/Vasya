@@ -83,7 +83,7 @@ public class MainActivity extends Activity {
         status.setText("Определение ЭБУ…");
         worker.execute(()->{try{
             StringBuilder data=new StringBuilder();
-            String[] cmds={"ATZ","ATE0","ATL0","ATS0","ATH0","ATAT2","ATSP0","010C","0105","0101","0100","0902","0904","0906","ATDP","03"};
+            String[] cmds={"ATE0","ATL0","ATS0","ATH0","ATAT2","ATDP","010C","0105","0101","0100","0902","0904","0906","03"};
             for(String c:cmds)data.append(send(c)).append("\n");
             String raw=data.toString();
             String cal=extractCalibration(raw);
@@ -350,8 +350,8 @@ public class MainActivity extends Activity {
       return "ELM327 отвечает по Bluetooth, но ЭБУ не вернул полный ответ на обороты двигателя.\n"+log+
         "Команда OK от адаптера сама по себе не подтверждает связь с ЭБУ: нужен ответ вида 41 0C XX XX. Автоперебор остальных протоколов отключён, чтобы не нарушать инициализацию. Проверьте зажигание, питание и контакт диагностической колодки. Это не доказывает неисправность ЭБУ.";
     }
-    private void drainInput() throws Exception {if(in==null)return;while(in.available()>0){in.read();} }
-    private String send(String commands)throws Exception{
+    private void invalidateConnection(String reason){\n      liveMonitoring=false;\n      BluetoothSocket old=socket; socket=null; in=null; out=null; workingProtocol="";\n      try{if(old!=null)old.close();}catch(Exception ignored){}\n      logEvent("BT_DISCONNECTED","RFCOMM invalidated: "+reason);\n      runOnUiThread(()->status.setText("Bluetooth-соединение потеряно. Переподключитесь к ELM327."));\n    }\n    private void drainInput() throws Exception {if(in==null)return;while(in.available()>0){in.read();} }
+    private synchronized String send(String commands)throws Exception{
       // Stop immediately if RFCOMM was closed after a Broken pipe.
       if(socket==null||!socket.isConnected()||in==null||out==null)
         throw new IOException("Bluetooth RFCOMM закрыт. Нажмите «Подключиться к ELM327» и повторите диагностику.");
@@ -362,7 +362,7 @@ public class MainActivity extends Activity {
         for(int attempt=0;attempt<(c.startsWith("AT")?1:3);attempt++){
           ByteArrayOutputStream buf=new ByteArrayOutputStream();
           long started=System.currentTimeMillis(), lastByte=started;
-          try{out.write((c+"\r").getBytes("US-ASCII"));out.flush();}catch(IOException writeError){lastAppError="ELM command "+c+" write failed: "+writeError.getClass().getSimpleName()+": "+writeError.getMessage();logEvent("WRITE_ERROR",lastAppError);try{if(socket!=null)socket.close();}catch(Exception closeError){}socket=null;in=null;out=null;throw new IOException(lastAppError,writeError);}
+          try{out.write((c+"\r").getBytes("US-ASCII"));out.flush();}catch(IOException writeError){lastAppError="ELM command "+c+" write failed: "+writeError.getClass().getSimpleName()+": "+writeError.getMessage();logEvent("WRITE_ERROR",lastAppError);invalidateConnection(lastAppError);throw new IOException(lastAppError,writeError);}
           long timeout=c.equals("ATZ")||c.equals("ATWS")?7000:(c.startsWith("AT")?3000:6500);
           while(System.currentTimeMillis()-started<timeout){
             if(in.available()>0){
