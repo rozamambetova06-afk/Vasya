@@ -407,19 +407,30 @@ public class MainActivity extends Activity {
           ByteArrayOutputStream buf=new ByteArrayOutputStream();
           long started=System.currentTimeMillis(), lastByte=started;
           try{out.write((c+"\r").getBytes("US-ASCII"));out.flush();}catch(IOException writeError){lastAppError="ELM command "+c+" write failed: "+writeError.getClass().getSimpleName()+": "+writeError.getMessage();logEvent("WRITE_ERROR",lastAppError);String previousProtocol=workingProtocol;invalidateConnection(lastAppError);if(!recoveringConnection&&reconnectAndInitialize(previousProtocol)){attempt=-1;continue;}throw new IOException(lastAppError,writeError);}
-          long timeout=c.equals("ATZ")||c.equals("ATWS")?7000:(c.startsWith("AT")?3000:6500);
+          // ELM327 sends a prompt ('>') after a complete response. Do not stop
+          // reading after a short quiet period: KWP FAST may first emit SEARCHING...
+          // and deliver the actual ECU frame later. Stopping early leaves that frame
+          // in the stream, so the next command receives the previous command's reply.
+          long timeout=c.equals("ATZ")||c.equals("ATWS")?8000:(c.startsWith("AT")?5000:12000);
+          boolean promptReceived=false;
           while(System.currentTimeMillis()-started<timeout){
             if(in.available()>0){
               int x=in.read();
-              if(x=='>')break;
+              if(x=='>'){promptReceived=true;break;}
               if(x>=0){buf.write(x);lastByte=System.currentTimeMillis();}
             }else{
               String current=buf.toString("US-ASCII").toUpperCase(Locale.US).replace(" ","");
               boolean pending=current.matches("(?s).*7F[0-9A-F]{2}78.*");
               long idle=System.currentTimeMillis()-lastByte;
-              if(buf.size()>0 && idle>(pending?2200:(c.startsWith("AT")?550:900)))break;
+              // Fallback for imperfect ELM clones that omit the prompt.
+              long quietLimit=pending?3500:(c.startsWith("AT")?1200:3000);
+              if(buf.size()>0 && idle>quietLimit)break;
               Thread.sleep(15);
             }
+          }
+          if(!promptReceived && buf.size()==0) {
+            // Preserve the timeout result below; no stale bytes are consumed by
+            // the next command because the complete response was never received.
           }
           answer=buf.toString("US-ASCII").replace("\r","\n").trim();
           String compact=answer.toUpperCase(Locale.US).replaceAll("[^0-9A-F]","");
