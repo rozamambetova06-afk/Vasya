@@ -356,7 +356,7 @@ public class MainActivity extends Activity {
         for(int attempt=0;attempt<(c.startsWith("AT")?1:3);attempt++){
           ByteArrayOutputStream buf=new ByteArrayOutputStream();
           long started=System.currentTimeMillis(), lastByte=started;
-          out.write((c+"\r").getBytes("US-ASCII"));out.flush();
+          try{out.write((c+"\r").getBytes("US-ASCII"));out.flush();}catch(IOException writeError){lastAppError="ELM command "+c+" write failed: "+writeError.getClass().getSimpleName()+": "+writeError.getMessage();try{if(socket!=null)socket.close();}catch(Exception closeError){}socket=null;in=null;out=null;throw new IOException(lastAppError,writeError);}
           long timeout=c.equals("ATZ")||c.equals("ATWS")?7000:(c.startsWith("AT")?3000:6500);
           while(System.currentTimeMillis()-started<timeout){
             if(in.available()>0){
