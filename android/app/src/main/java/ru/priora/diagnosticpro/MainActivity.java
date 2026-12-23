@@ -481,7 +481,7 @@ public class MainActivity extends Activity {
           catch(Exception e){lastAppError="technical report poll: "+e.getClass().getName()+": "+e.getMessage();b.append("Исключение опроса: ").append(lastAppError).append("\\n");}
         }else b.append("Опрос не выполнен: активного Bluetooth socket нет.\\n");
         b.append("\\n---- ПОСЛЕДНИЙ ОТЧЁТ ПРИЛОЖЕНИЯ ----\\n").append(report.isEmpty()?"Отчёт ещё не сформирован.":report)
-         .append("\\n\\nЭтот отчёт показывает состояние приложения и реальные ответы адаптера; не является диагнозом автомобиля.");
+         .append("\\n\\nЭтот отчёт показывает состояние приложения и реальные ответы адаптера; не является диагнозом автомобиля.\\n\\n---- ЖИВОЙ ЖУРНАЛ СОБЫТИЙ ----\\n").append(getEventLog());
         developerReport=b.toString();
         runOnUiThread(()->{status.setText("Технический отчёт создан. Нажми «Копировать технический отчёт».");show(developerReport);});
       });
