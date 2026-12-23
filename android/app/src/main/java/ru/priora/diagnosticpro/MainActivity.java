@@ -52,7 +52,50 @@ public class MainActivity extends Activity {
       setContentView(sc);
     }
     private void refresh(){logEvent("BT","Запрос списка сопряжённых устройств");try{BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter();if(a==null){status.setText("Bluetooth недоступен");return;}if(Build.VERSION.SDK_INT>=31&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},10);return;}paired=new ArrayList<>(a.getBondedDevices());ArrayList<String> names=new ArrayList<>();for(BluetoothDevice d:paired)names.add((d.getName()==null?"ELM327":d.getName())+" / "+d.getAddress());if(names.isEmpty())names.add("Сопрягите ELM327 в настройках Bluetooth");devices.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,names));}catch(Exception e){status.setText("Не удалось прочитать Bluetooth устройства");}}
-    private void connect(){logEvent("CONNECT","Пользователь нажал подключение");if(paired.isEmpty()){status.setText("Сначала сопрягите ELM327 в системных настройках Bluetooth");return;}int pos=devices.getSelectedItemPosition();if(pos<0||pos>=paired.size()){status.setText("Выберите реальное сопряжённое OBD-устройство");return;}BluetoothDevice d=paired.get(pos);status.setText("Подключение к "+d.getName()+"…");worker.execute(()->{try{BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter();if(a!=null)a.cancelDiscovery();try{if(socket!=null)socket.close();}catch(Exception ignored){}socket=null;in=null;out=null;BluetoothSocket s=null;Exception first=null;for(int attempt=1;attempt<=3;attempt++){try{try{s=d.createInsecureRfcommSocketToServiceRecord(SPP);s.connect();}catch(Exception insecure){try{if(s!=null)s.close();}catch(Exception ignored){}s=d.createRfcommSocketToServiceRecord(SPP);s.connect();}break;}catch(Exception e){first=e;try{if(s!=null)s.close();}catch(Exception ignored){}s=null;Thread.sleep(700);}}if(s==null)throw new IOException("RFCOMM connect failed after 3 tries",first);socket=s;connectedDevice=d;in=s.getInputStream();out=s.getOutputStream();logEvent("BT_CONNECTED","RFCOMM socket открыт: "+d.getName()+" / "+d.getAddress());Thread.sleep(1200);drainInput();String reset=send("ATZ");Thread.sleep(900);drainInput();String identity=send("ATI");if(!adapterIdentityValid(identity))throw new IOException("ELM не вернул идентификатор на ATI после ATZ. Ответ: "+identity);StringBuilder init=new StringBuilder("Bluetooth SPP: подключено к ").append(d.getName()).append(" / ").append(d.getAddress()).append("\nATZ -> ").append(reset).append("\nATI -> ").append(identity).append("\n");String[] setup={"ATE0","ATL0","ATS0","ATH0","ATAT1","ATST64","ATSP0"};for(String cmd:setup)init.append(send(cmd));String dp=send("ATDP");init.append("ATDP -> ").append(dp);String ecu=send("0100");init.append("Проверка поддерживаемых PID 0100 -> ").append(ecu);if(hasEcuReply(ecu)){workingProtocol="0";init.append("\nЭБУ отвечает на AUTO (протокол 0).");}else{String p5=send("ATSP5");String rpm=send("010C");init.append("ATSP5 -> ").append(p5).append("Проверка RPM 010C / KWP FAST -> ").append(rpm);if(positivePid(rpm,"0C")){workingProtocol="5";init.append("\nЭБУ подтвердил KWP FAST, протокол 5.");}else{workingProtocol="";init.append("\nELM отвечает, но ответ ЭБУ пока не подтверждён. Не считать это ошибкой автомобиля.");}}String finalText=init.toString();runOnUiThread(()->{status.setText(workingProtocol.isEmpty()?"Адаптер подключён; связь с ЭБУ не подтверждена":"Адаптер и ЭБУ отвечают");show(finalText);});}catch(Exception e){lastAppError="connect: "+e.getClass().getSimpleName()+": "+e.getMessage();logEvent("EXCEPTION",lastAppError);try{if(socket!=null)socket.close();}catch(Exception ignored){}socket=null;in=null;out=null;String err=lastAppError;runOnUiThread(()->status.setText("Ошибка подключения: "+err));}});}
+    private void connect(){
+      logEvent("CONNECT","Пользователь нажал подключение");
+      if(paired.isEmpty()){status.setText("Сначала сопрягите ELM327 в системных настройках Bluetooth");return;}
+      int pos=devices.getSelectedItemPosition();
+      if(pos<0||pos>=paired.size()){status.setText("Выберите реальное сопряжённое OBD-устройство");return;}
+      BluetoothDevice d=paired.get(pos);
+      status.setText("Быстрое подключение к "+d.getName()+"…");
+      worker.execute(()->{try{
+        BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter();if(a!=null)a.cancelDiscovery();
+        try{if(socket!=null)socket.close();}catch(Exception ignored){}
+        socket=null;in=null;out=null;BluetoothSocket s=null;Exception first=null;
+        for(int attempt=1;attempt<=3;attempt++){
+          try{
+            try{s=d.createInsecureRfcommSocketToServiceRecord(SPP);s.connect();}
+            catch(Exception insecure){try{if(s!=null)s.close();}catch(Exception ignored){}s=d.createRfcommSocketToServiceRecord(SPP);s.connect();}
+            break;
+          }catch(Exception e){first=e;try{if(s!=null)s.close();}catch(Exception ignored){}s=null;if(attempt<3)Thread.sleep(350);}
+        }
+        if(s==null)throw new IOException("RFCOMM connect failed after 3 tries",first);
+        socket=s;connectedDevice=d;in=s.getInputStream();out=s.getOutputStream();
+        logEvent("BT_CONNECTED","RFCOMM socket открыт: "+d.getName()+" / "+d.getAddress());
+        drainInput();
+        String identity=send("ATI");
+        if(!adapterIdentityValid(identity))throw new IOException("ELM не вернул идентификатор на ATI. Ответ: "+identity);
+        StringBuilder init=new StringBuilder("Bluetooth SPP: подключено к ").append(d.getName()).append(" / ").append(d.getAddress()).append("\\nATI -> ").append(identity).append("\\n");
+        String[] setup={"ATE0","ATL0","ATS0","ATH0","ATAT1","ATST32","ATSP5"};
+        for(String cmd:setup)init.append(send(cmd));
+        String rpm=send("010C");
+        init.append("Проверка RPM 010C / KWP FAST -> ").append(rpm);
+        if(positivePid(rpm,"0C")){
+          workingProtocol="5";init.append("\\nЭБУ подтвердил KWP FAST полным ответом 41 0C XX XX.");
+        }else{
+          String auto=send("ATSP0");String pid=send("0100");init.append("\\nATSP0 -> ").append(auto).append("Проверка поддерживаемых PID 0100 / AUTO -> ").append(pid);
+          if(hasEcuReply(pid)){workingProtocol="0";init.append("\\nЭБУ отвечает на AUTO.");}
+          else{String slow=send("ATSP4");String retry=send("010C");init.append("\\nATSP4 -> ").append(slow).append("Проверка RPM 010C / KWP SLOW -> ").append(retry);if(positivePid(retry,"0C")){workingProtocol="4";init.append("\\nЭБУ подтвердил KWP SLOW.");}else{workingProtocol="";send("ATSP5");init.append("\\nELM отвечает, связь с ЭБУ не подтверждена. Не считать это неисправностью автомобиля.");}}
+        }
+        String finalText=init.toString();
+        runOnUiThread(()->{status.setText(workingProtocol.isEmpty()?"Адаптер подключён; связь с ЭБУ не подтверждена":"Адаптер и ЭБУ отвечают");show(finalText);});
+      }catch(Exception e){
+        lastAppError="connect: "+e.getClass().getSimpleName()+": "+e.getMessage();logEvent("EXCEPTION",lastAppError);
+        try{if(socket!=null)socket.close();}catch(Exception ignored){}socket=null;in=null;out=null;String err=lastAppError;
+        runOnUiThread(()->status.setText("Ошибка подключения: "+err));
+      }});
+    }
     private String autoDetectProtocol() throws Exception {
         StringBuilder log=new StringBuilder();
         log.append(send("ATE0")).append("\n");
