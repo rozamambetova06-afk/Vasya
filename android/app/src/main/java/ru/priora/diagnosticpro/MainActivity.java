@@ -352,6 +352,9 @@ public class MainActivity extends Activity {
     }
     private void drainInput() throws Exception {if(in==null)return;while(in.available()>0){in.read();} }
     private String send(String commands)throws Exception{
+      // Stop immediately if RFCOMM was closed after a Broken pipe.
+      if(socket==null||!socket.isConnected()||in==null||out==null)
+        throw new IOException("Bluetooth RFCOMM закрыт. Нажмите «Подключиться к ELM327» и повторите диагностику.");
       StringBuilder all=new StringBuilder();
       for(String c:commands.split("\n")){
         c=c.trim();if(c.isEmpty())continue;
@@ -477,7 +480,17 @@ public class MainActivity extends Activity {
          .append("Live monitoring: ").append(liveMonitoring).append("\\n")
          .append("Последняя ошибка: ").append(lastAppError.isEmpty()?"не записана":lastAppError).append("\\n\\n");
         if(socket!=null&&socket.isConnected()&&in!=null&&out!=null){
-          try{b.append("---- КОРОТКИЙ ОПРОС ----\\n").append(send("ATI\\nATDP\\n010C\\n03")).append("\\n");}
+          try{b.append("---- КОРОТКИЙ ОПРОС (КОМАНДЫ ПО ОДНОЙ) ----\\n");
+          try {
+            b.append("ATI -> ").append(send("ATI")).append("\\n");
+            b.append("ATDP -> ").append(send("ATDP")).append("\\n");
+            b.append("010C -> ").append(send("010C")).append("\\n");
+            b.append("03 -> ").append(send("03")).append("\\n");
+          } catch(Exception pollError) {
+            lastAppError="technical report poll: "+pollError.getClass().getName()+": "+pollError.getMessage();
+            logEvent("REPORT_POLL_ERROR",lastAppError);
+            b.append("Опрос остановлен после ошибки канала; не отправляю команды дальше по закрытому сокету.\\nОшибка: ").append(lastAppError).append("\\n");
+          }}
           catch(Exception e){lastAppError="technical report poll: "+e.getClass().getName()+": "+e.getMessage();b.append("Исключение опроса: ").append(lastAppError).append("\\n");}
         }else b.append("Опрос не выполнен: активного Bluetooth socket нет.\\n");
         b.append("\\n---- ПОСЛЕДНИЙ ОТЧЁТ ПРИЛОЖЕНИЯ ----\\n").append(report.isEmpty()?"Отчёт ещё не сформирован.":report)
