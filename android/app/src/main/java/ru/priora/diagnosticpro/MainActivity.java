@@ -406,7 +406,7 @@ public class MainActivity extends Activity {
         for(int attempt=0;attempt<(c.startsWith("AT")?1:3);attempt++){
           ByteArrayOutputStream buf=new ByteArrayOutputStream();
           long started=System.currentTimeMillis(), lastByte=started;
-          try{out.write((c+"\r").getBytes("US-ASCII"));out.flush();}catch(IOException writeError){lastAppError="ELM command "+c+" write failed: "+writeError.getClass().getSimpleName()+": "+writeError.getMessage();logEvent("WRITE_ERROR",lastAppError);String previousProtocol=workingProtocol;invalidateConnection(lastAppError);if(!recoveringConnection&&reconnectAndInitialize(previousProtocol)){return send(commands);}throw new IOException(lastAppError,writeError);}
+          try{out.write((c+"\r").getBytes("US-ASCII"));out.flush();}catch(IOException writeError){lastAppError="ELM command "+c+" write failed: "+writeError.getClass().getSimpleName()+": "+writeError.getMessage();logEvent("WRITE_ERROR",lastAppError);String previousProtocol=workingProtocol;invalidateConnection(lastAppError);if(!recoveringConnection&&reconnectAndInitialize(previousProtocol)){attempt=-1;continue;}throw new IOException(lastAppError,writeError);}
           long timeout=c.equals("ATZ")||c.equals("ATWS")?7000:(c.startsWith("AT")?3000:6500);
           while(System.currentTimeMillis()-started<timeout){
             if(in.available()>0){
