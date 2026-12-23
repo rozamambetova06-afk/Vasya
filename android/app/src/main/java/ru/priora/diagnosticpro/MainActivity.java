@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
     private static final UUID SPP=UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
     private BluetoothSocket socket; private InputStream in; private OutputStream out; private BluetoothDevice connectedDevice; private String workingProtocol="";
     private Spinner devices; private TextView status,result; private String report=""; private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private List<BluetoothDevice> paired=new ArrayList<>(); private volatile boolean liveMonitoring=false; private volatile String lastAppError=""; private boolean recoveringConnection=false; private String developerReport=""; private final StringBuilder eventLog=new StringBuilder(); private long eventSeq=0;
+    private List<BluetoothDevice> paired=new ArrayList<>(); private volatile boolean liveMonitoring=false; private volatile boolean drivingRecording=false; private volatile String lastAppError=""; private boolean recoveringConnection=false; private String developerReport=""; private final StringBuilder eventLog=new StringBuilder(); private long eventSeq=0;
     public void onCreate(Bundle b){super.onCreate(b);ui();if(Build.VERSION.SDK_INT>=31&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},10);refresh();}
     private TextView label(String s,int z){TextView t=new TextView(this);t.setText(s);t.setTextSize(z);t.setPadding(0,12,0,12);return t;}
     private void btn(LinearLayout l,String s,View.OnClickListener c){Button b=new Button(this);b.setText(s);b.setOnClickListener(c);l.addView(b);}
@@ -40,6 +40,7 @@ public class MainActivity extends Activity {
       l.addView(label("ДИАГНОСТИКА",20));
       btn(l,"ПОЛНАЯ ДИАГНОСТИКА",v->runFullDiagnostic());
       btn(l,"Начать / остановить Live Data",v->toggleLiveMonitoring());
+      btn(l,"ЗАПИСЬ ПОЕЗДКИ: СТАРТ / СТОП",v->toggleDriveRecording());
       btn(l,"Очистить ошибки ЭБУ",v->confirmClearCodes());
       btn(l,"СКОПИРОВАТЬ ЕДИНЫЙ ОТЧЁТ",v->copyReport());
       l.addView(label("ЕДИНЫЙ ОТЧЁТ",18));
@@ -249,6 +250,135 @@ public class MainActivity extends Activity {
         }
       });
     }
+
+    private void toggleDriveRecording(){
+      if(drivingRecording){drivingRecording=false;status.setText("Остановка записи поездки…");return;}
+      if(socket==null||!socket.isConnected()){status.setText("Bluetooth не подключён. Сначала подключитесь к ELM327.");return;}
+      drivingRecording=true;
+      getWindow().addFlags(128);
+      status.setText("Запись поездки запущена. Телефон во время движения не трогать.");
+      worker.execute(()->{
+        StringBuilder log=new StringBuilder();
+        int samples=0, idleHighCount=0, idleRiseEvents=0, connectionFailures=0;
+        double previousIdleRpm=-1;
+        long started=System.currentTimeMillis();
+        try{
+          log.append("PRIОRA DIAGNOSTIC PRO — ЗАПИСЬ ПОЕЗДКИ / ДИНАМИЧЕСКИЙ ЖУРНАЛ\n")
+             .append("Начало: ").append(new Date(started)).append("\n")
+             .append("Автомобиль: LADA Priora 1.6 8V; ЭБУ KWP FAST (профиль владельца, идентификация не завершена).\n")
+             .append("Параметры каждого цикла: RPM, скорость, ОЖ, дроссель, MAF, STFT/LTFT, нагрузка, напряжение (если поддерживается).\n")
+             .append("Запись идёт автоматически. Не управляйте телефоном во время движения.\n")
+             .append("NO DATA/неподдерживаемый PID не считается неисправностью.\n\n");
+          while(drivingRecording){
+            if(socket==null||!socket.isConnected()){
+              log.append("\nСОБЫТИЕ: Bluetooth-соединение потеряно; запись прекращена.\n");
+              break;
+            }
+            String stamp=new Date().toString();
+            String raw=send("010C\n010D\n0105\n0111\n0110\n0106\n0107\n0104\n0142");
+            Double rpm=parsePidValue(raw,"0C");
+            Double speed=parsePidValue(raw,"0D");
+            Double ect=parsePidValue(raw,"05");
+            Double tps=parsePidValue(raw,"11");
+            Double maf=parsePidValue(raw,"10");
+            Double stft=parsePidValue(raw,"06");
+            Double ltft=parsePidValue(raw,"07");
+            Double load=parsePidValue(raw,"04");
+            Double volts=parsePidValue(raw,"42");
+            samples++;
+            log.append("--- ЗАМЕР ").append(samples).append(" | ").append(stamp).append(" ---\n")
+               .append("RPM=").append(valueOrNA(rpm)).append("; SPEED=").append(valueOrNA(speed))
+               .append("; ECT=").append(valueOrNA(ect)).append("; TPS=").append(valueOrNA(tps))
+               .append("; MAF=").append(valueOrNA(maf)).append("; STFT=").append(valueOrNA(stft))
+               .append("; LTFT=").append(valueOrNA(ltft)).append("; LOAD=").append(valueOrNA(load))
+               .append("; VOLT=").append(valueOrNA(volts)).append("\n")
+               .append(raw).append("\n");
+            if(rpm!=null && speed!=null && speed<=1.0){
+              if(rpm>=1200.0){
+                idleHighCount++;
+                if(idleHighCount==2){
+                  idleRiseEvents++;
+                  log.append("СОБЫТИЕ: повышенные обороты на неподвижном автомобиле (два последовательных замера >=1200 об/мин): ")
+                     .append(String.format(Locale.US,"%.0f",rpm)).append(" об/мин. Это наблюдение, не диагноз.\n");
+                }
+              }else idleHighCount=0;
+              if(previousIdleRpm>=0 && rpm-previousIdleRpm>=300.0){
+                idleRiseEvents++;
+                log.append("СОБЫТИЕ: скачок оборотов на холостом ходу +")
+                   .append(String.format(Locale.US,"%.0f",rpm-previousIdleRpm))
+                   .append(" об/мин между соседними замерами. Сверить дроссель, MAF и коррекции.\n");
+              }
+              previousIdleRpm=rpm;
+            }else{
+              idleHighCount=0;
+              previousIdleRpm=-1;
+            }
+            if(rpm==null)connectionFailures++;
+            if(log.length()>140000){
+              log.delete(0,log.length()-100000);
+              log.insert(0,"[Ранние строки удалены: ограничение размера журнала. Полный цикл записи продолжался.]\n");
+            }
+            final int count=samples;
+            final String state=(rpm==null?"нет ответа RPM":String.format(Locale.US,"RPM %.0f",rpm));
+            runOnUiThread(()->{if(drivingRecording)status.setText("Запись поездки: "+count+" замеров; "+state+". Телефон не трогать.");});
+            if(!drivingRecording)break;
+            Thread.sleep(1200);
+          }
+        }catch(Exception e){
+          log.append("\nЗАПИСЬ ПРЕРВАНА: ").append(e.getClass().getSimpleName()).append(" — ").append(String.valueOf(e.getMessage())).append("\n");
+          logEvent("DRIVE_RECORD_ERROR",e.getClass().getSimpleName()+": "+e.getMessage());
+        }finally{
+          drivingRecording=false;
+          getWindow().clearFlags(128);
+          log.append("\nИТОГ ЗАПИСИ\nОкончание: ").append(new Date())
+             .append("\nДлительность: ").append((System.currentTimeMillis()-started)/1000).append(" сек.")
+             .append("\nКоличество замеров: ").append(samples)
+             .append("\nСобытий повышения/скачка оборотов на холостом ходу: ").append(idleRiseEvents)
+             .append("\nЦиклов без распознанного RPM: ").append(connectionFailures)
+             .append("\nВажно: порог 1200 об/мин используется только для отметки наблюдения на стоящем автомобиле. Он не является заводским нормативом для всех прошивок Priora. Отчёт не заменяет фирменную диагностику.\n");
+          report=log.toString();
+          logEvent("DRIVE_RECORD_STOP","Замеров: "+samples+"; событий: "+idleRiseEvents);
+          runOnUiThread(()->{status.setText("Запись поездки остановлена. Скопируй отчёт и отправь его для анализа.");show(report);});
+        }
+      });
+    }
+    private Double parsePidValue(String raw,String pid){
+      if(raw==null)return null;
+      String marker="41"+pid.toUpperCase(Locale.US);
+      for(String line:raw.split("\\r?\\n")){
+        String[] parts=line.split("->",2);
+        if(parts.length!=2)continue;
+        String cmd=parts[0].trim().toUpperCase(Locale.US);
+        if(!cmd.equals("01"+pid.toUpperCase(Locale.US)))continue;
+        String h=parts[1].replaceAll("[^0-9A-Fa-f]","").toUpperCase(Locale.US);
+        int at=h.indexOf(marker);
+        if(at<0)continue;
+        String d=h.substring(at+marker.length());
+        try{
+          if(pid.equals("0C")||pid.equals("10")||pid.equals("42")){
+            if(d.length()<4)return null;
+            int v=Integer.parseInt(d.substring(0,4),16);
+            if(pid.equals("0C"))return v/4.0;
+            if(pid.equals("10"))return v/100.0;
+            return v/1000.0;
+          }
+          if(d.length()<2)return null;
+          int a=Integer.parseInt(d.substring(0,2),16);
+          switch(pid){
+            case "04": case "11": return a*100.0/255.0;
+            case "05": case "0F": return (double)(a-40);
+            case "06": case "07": return (a-128)*100.0/128.0;
+            case "0D": return (double)a;
+            default: return (double)a;
+          }
+        }catch(Exception ignored){return null;}
+      }
+      return null;
+    }
+    private String valueOrNA(Double v){
+      return v==null?"нет данных":String.format(Locale.US,"%.1f",v);
+    }
+
     private void readFreezeFrame(){
       if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
       status.setText("Чтение стоп-кадра…");
@@ -588,5 +718,5 @@ public class MainActivity extends Activity {
     }
     private void show(String s){result.setText(s);}
     private void copyReport(){if(report.trim().isEmpty())report="Отчёт ещё не сформирован. Подключитесь и нажмите «Проверить все ошибки» или «Live Data».";ClipboardManager cm=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);cm.setPrimaryClip(ClipData.newPlainText("Priora OBD report",report));Toast.makeText(this,"Отчёт скопирован. Можно вставить в чат.",Toast.LENGTH_LONG).show();}
-    protected void onDestroy(){logEvent("LIFECYCLE","onDestroy");super.onDestroy();worker.shutdownNow();try{if(socket!=null)socket.close();}catch(Exception ignored){}}
+    protected void onDestroy(){drivingRecording=false;liveMonitoring=false;logEvent("LIFECYCLE","onDestroy");super.onDestroy();worker.shutdownNow();try{if(socket!=null)socket.close();}catch(Exception ignored){}}
 }
