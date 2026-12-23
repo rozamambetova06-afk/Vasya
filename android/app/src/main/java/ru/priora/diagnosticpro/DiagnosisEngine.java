@@ -177,6 +177,7 @@ public final class DiagnosisEngine {
             else if (code.startsWith("P012")) findings.add("Код " + code + " относится к сигналу дросселя. Проверить опорное питание, массу, проводку и плавность сигнала по всему ходу заслонки.");
             else if (code.startsWith("P035")) findings.add("Код " + code + " относится к первичной/управляющей цепи зажигания. Проверить питание, разъёмы, проводку и управляющий сигнал; катушку подтверждать измерением.");
             else if (code.startsWith("P020")) findings.add("Код " + code + " относится к цепи форсунки. Проверить разъём, проводку, питание и управляющий импульс; код не доказывает механическую неисправность форсунки.");
+            else if (code.equals("P0507")) findings.add("P0507: ЭБУ зарегистрировал обороты холостого хода выше ожидаемых. Сопоставить стоп-кадр и фактические обороты; проверить подсос воздуха, дроссельный узел, привод/регулятор холостого хода (если установлен), трос/механизм заслонки и адаптацию по документации конкретного ЭБУ. Сам код не доказывает неисправность РХХ.");
             else if (code.startsWith("P050")) findings.add("Код " + code + " относится к холостому ходу/скорости. Проверить соответствующую цепь, подсос воздуха, дроссель и фактические условия появления кода.");
         }
     }
@@ -185,7 +186,7 @@ public final class DiagnosisEngine {
         int a = Integer.parseInt(x.substring(0,1),16);
         char[] prefix = {'P','C','B','U'};
         int n = ((a & 3) << 2) | Integer.parseInt(x.substring(1,2),16);
-        return "" + prefix[a >> 2] + n + x.substring(2);
+        return "" + prefix[a >> 2] + String.format(Locale.US, "%02d", n) + x.substring(2);
     }
     private static String dtcMeaning(String c) {
         if (c.matches("P030[0-4]")) return "пропуски воспламенения";
@@ -197,6 +198,7 @@ public final class DiagnosisEngine {
         if (c.startsWith("P012")) return "сигнал положения дросселя";
         if (c.startsWith("P035")) return "электрическая цепь зажигания";
         if (c.startsWith("P020")) return "электрическая цепь форсунки";
+        if (c.equals("P0507")) return "обороты холостого хода выше ожидаемых";
         if (c.startsWith("P050")) return "холостой ход или сигнал скорости";
         return "код OBD-II; точное описание зависит от контроллера";
     }
