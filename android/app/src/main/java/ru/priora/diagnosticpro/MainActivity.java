@@ -246,7 +246,7 @@ public class MainActivity extends Activity {
       worker.execute(()->{try{
         String problem=verifyEcuConnection();
         if(!problem.isEmpty()){report="Стоп-кадр не прочитан: "+problem;runOnUiThread(()->{status.setText("Нет связи с ЭБУ");show(report);});return;}
-        String raw=send("0200\\n0202\\n0204\\n0205\\n0206\\n0207\\n020B\\n020C\\n020D\\n020F\\n0210\\n0211");
+        String raw=send("0200\n0202\n0204\n0205\n0206\n0207\n020B\n020C\n020D\n020F\n0210\n0211");
         String text="Priora Diagnostic PRO — СТОП-КАДР (MODE 02)\\n"+new Date()+"\\n"+
           "Стоп-кадр — сохранённый набор параметров в момент регистрации определённой эмиссионной ошибки. Он доступен только если ЭБУ поддерживает Mode 02 и сохранил кадр.\\n"+
           "СЫРЫЕ ОТВЕТЫ:\\n"+raw+"\\n"+decode(raw)+"\\n"+
@@ -260,7 +260,7 @@ public class MainActivity extends Activity {
       worker.execute(()->{try{
         String problem=verifyEcuConnection();
         if(!problem.isEmpty()){report="Мониторы не прочитаны: "+problem;runOnUiThread(()->{status.setText("Нет связи с ЭБУ");show(report);});return;}
-        String raw=send("0101\\n0100\\n0120\\n0140\\n0160\\n011C\\n0600\\n0601\\n0602");
+        String raw=send("0101\n0100\n0120\n0140\n0160\n011C\n0600\n0601\n0602");
         String text="Priora Diagnostic PRO — ГОТОВНОСТЬ МОНИТОРОВ OBD-II\\n"+new Date()+"\\n"+
           "Запросы включают статус MIL/DTC, карты поддерживаемых PID, тип стандарта OBD и Mode 06 (результаты встроенных тестов, если доступны).\\n"+
           "СЫРЫЕ ОТВЕТЫ:\\n"+raw+"\\n"+decode(raw)+"\\n"+
@@ -274,7 +274,7 @@ public class MainActivity extends Activity {
       worker.execute(()->{try{
         String problem=verifyEcuConnection();
         if(!problem.isEmpty()){report="Идентификаторы не прочитаны: "+problem;runOnUiThread(()->{status.setText("Нет связи с ЭБУ");show(report);});return;}
-        String raw=send("0900\\n0902\\n0904\\n0906\\nATDP");
+        String raw=send("0900\n0902\n0904\n0906\nATDP");
         String text="Priora Diagnostic PRO — ИДЕНТИФИКАЦИЯ\\n"+new Date()+"\\n"+
           "VIN: "+(decodeVin(raw).isEmpty()?"ЭБУ не предоставил VIN":decodeVin(raw))+"\\n"+
           "Калибровочный ID и CVN могут отсутствовать в конкретной прошивке. Они не заменяют маркировку контроллера.\\n"+
