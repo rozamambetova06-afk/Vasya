@@ -200,7 +200,12 @@ public final class DiagnosisEngine {
         return s;
     }
 
-    private static boolean hasDtcPrefix(Snapshot s, String prefix) {\n        for (String code : s.dtc) if (code.startsWith(prefix)) return true;\n        return false;\n    }\n\n    private static void addDtcCorrelations(Snapshot s, List<String> findings) {
+    private static boolean hasDtcPrefix(Snapshot s, String prefix) {
+        for (String code : s.dtc) if (code.startsWith(prefix)) return true;
+        return false;
+    }
+
+    private static void addDtcCorrelations(Snapshot s, List<String> findings) {
         for (String code : s.dtc) {
             if (code.startsWith("P030")) findings.add("Зафиксирован " + code + " (пропуски воспламенения). Сопоставить цилиндр и момент появления; проверить свечу, катушку/модуль, высоковольтную часть (если установлена), форсунку и компрессию перестановочными/измерительными тестами. Не менять всё подряд.");
             else if (code.equals("P0335") || code.equals("P0336")) findings.add("Код " + code + " указывает на цепь/сигнал ДПКВ. Проверить разъём, жгут, питание/массу по схеме, крепление и задающий диск; датчик проверять осциллографом. Код не доказывает, что неисправен сам датчик.");
