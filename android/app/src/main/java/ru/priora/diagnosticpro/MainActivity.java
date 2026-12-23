@@ -41,6 +41,9 @@ public class MainActivity extends Activity {
       btn(l,"ПОЛНАЯ ДИАГНОСТИКА",v->runFullDiagnostic());
       btn(l,"РАСШИРЕННЫЙ АНАЛИЗ ДАТЧИКОВ",v->runAdvancedAnalysis());
       btn(l,"ОПРЕДЕЛИТЬ ЭБУ / ПРОТОКОЛ",v->identifyEcu());
+      btn(l,"СТОП-КАДР ОШИБКИ (MODE 02)",v->readFreezeFrame());
+      btn(l,"ГОТОВНОСТЬ ЭКОЛОГИЧЕСКИХ МОНИТОРОВ",v->readReadiness());
+      btn(l,"ИНФОРМАЦИЯ ОБ ЭБУ / VIN / CAL ID",v->readVehicleInfo());
       btn(l,"Начать / остановить Live Data",v->toggleLiveMonitoring());
       btn(l,"ЗАПИСЬ ПОЕЗДКИ: СТАРТ / СТОП",v->toggleDriveRecording());
       btn(l,"Очистить ошибки ЭБУ",v->confirmClearCodes());
