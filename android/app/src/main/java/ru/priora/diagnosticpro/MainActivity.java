@@ -26,19 +26,28 @@ public class MainActivity extends Activity {
     private void btn(LinearLayout l,String s,View.OnClickListener c){Button b=new Button(this);b.setText(s);b.setOnClickListener(c);l.addView(b);}
     private synchronized void logEvent(String type,String message){eventSeq++;eventLog.append(String.format(Locale.US,"%05d | %s | %s | %s\n",eventSeq,new Date(),type,message==null?"":message));if(eventLog.length()>60000)eventLog.delete(0,eventLog.length()-30000);}
     private String getEventLog(){synchronized(this){return "PRIОRA DIAGNOSTIC PRO 2.0 — ЖИВОЙ ЖУРНАЛ СОБЫТИЙ\nAndroid "+Build.VERSION.RELEASE+" / SDK "+Build.VERSION.SDK_INT+"\nЗаписей: "+eventSeq+"\n-----------------------------\n"+eventLog.toString();}}
-    private void ui(){logEvent("APP","onCreate / запуск приложения");ScrollView sc=new ScrollView(this);LinearLayout l=new LinearLayout(this);l.setOrientation(1);l.setPadding(24,24,24,24);sc.addView(l);
-      l.addView(label("Priora Diagnostic PRO 2.0",26));l.addView(label("Специализированная диагностика LADA Priora 1.6 8V. ELM327 Bluetooth • OBD-II • Live Data • DTC Expert.",16));
-      status=label("Статус: не подключено",16);l.addView(status);devices=new Spinner(this);l.addView(devices);btn(l,"Обновить Bluetooth",v->refresh());btn(l,"Подключиться к ELM327",v->connect());btn(l,"Проверить адаптер и связь",v->checkAdapter());btn(l,"Автоопределение ЭБУ / протокола",v->identifyEcu());
-      l.addView(label("PRIОRA PRO 2.0 — ДИАГНОСТИЧЕСКИЙ ЦЕНТР",20));
-      btn(l,"ПОЛНАЯ ДИАГНОСТИКА — ОДИН ОБЩИЙ ОТЧЁТ",v->runFullDiagnostic());
-      btn(l,"РАСШИРЕННЫЙ АНАЛИЗ ДАТЧИКОВ — 5 ЗАМЕРОВ",v->runAdvancedAnalysis());
-      btn(l,"СТОП-КАДР (FREEZE FRAME)",v->readFreezeFrame());
-      btn(l,"ГОТОВНОСТЬ ЭКОЛОГИЧЕСКИХ МОНИТОРОВ",v->readReadiness());
-      btn(l,"ИНФОРМАЦИЯ ОБ АВТОМОБИЛЕ / VIN",v->readVehicleInfo());
-      btn(l,"ОЧИСТИТЬ ОШИБКИ ЭБУ (MODE 04)",v->confirmClearCodes());
-      btn(l,"НАЧАТЬ / ОСТАНОВИТЬ МОНИТОРИНГ В ДВИЖЕНИИ",v->toggleLiveMonitoring());
-      btn(l,"Скопировать весь отчёт",v->copyReport());btn(l,"ПОКАЗАТЬ ЖИВОЙ ЖУРНАЛ ПРИЛОЖЕНИЯ",v->show(getEventLog()));btn(l,"КОПИРОВАТЬ ЖИВОЙ ЖУРНАЛ ДЛЯ CHATGPT",v->copyEventLog());btn(l,"ОЧИСТИТЬ ЖУРНАЛ",v->{synchronized(this){eventLog.setLength(0);eventSeq=0;}logEvent("USER","Журнал очищен вручную");status.setText("Журнал очищен");});btn(l,"СОЗДАТЬ ТЕХНИЧЕСКИЙ ОТЧЁТ ДЛЯ CHATGPT",v->createDeveloperReport());btn(l,"КОПИРОВАТЬ ТЕХНИЧЕСКИЙ ОТЧЁТ",v->copyDeveloperReport());l.addView(label("ОТЧЁТ / РАСШИФРОВКА",18));result=label("Подключитесь и запустите диагностику. Здесь появятся коды, описания и PID.",14);l.addView(result);
-      l.addView(label("Примечание: это стандартная OBD-II диагностика двигателя. ABS, airbag, кузовные и другие блоки могут требовать фирменный протокол/оборудование; приложение не имитирует их результаты.",13));setContentView(sc);}
+    private void ui(){
+      logEvent("APP","onCreate / запуск приложения");
+      ScrollView sc=new ScrollView(this);
+      LinearLayout l=new LinearLayout(this);
+      l.setOrientation(1);l.setPadding(24,24,24,24);sc.addView(l);
+      l.addView(label("Priora Diagnostic PRO 2.0",26));
+      l.addView(label("Диагностика двигателя LADA Priora • ELM327 Bluetooth • OBD-II",16));
+      status=label("Статус: не подключено",16);l.addView(status);
+      devices=new Spinner(this);l.addView(devices);
+      btn(l,"Обновить список Bluetooth",v->refresh());
+      btn(l,"Подключиться к ELM327",v->connect());
+      l.addView(label("ДИАГНОСТИКА",20));
+      btn(l,"ПОЛНАЯ ДИАГНОСТИКА",v->runFullDiagnostic());
+      btn(l,"Начать / остановить Live Data",v->toggleLiveMonitoring());
+      btn(l,"Очистить ошибки ЭБУ",v->confirmClearCodes());
+      btn(l,"СКОПИРОВАТЬ ЕДИНЫЙ ОТЧЁТ",v->copyReport());
+      l.addView(label("ЕДИНЫЙ ОТЧЁТ",18));
+      result=label("Подключитесь к адаптеру и нажмите «Полная диагностика». Результаты всех доступных проверок будут собраны здесь в одном отчёте.",14);
+      l.addView(result);
+      l.addView(label("Важно: NO DATA и неподдерживаемые параметры не считаются неисправностями. Стандартный OBD-II не гарантирует доступ к ABS, подушкам и другим отдельным блокам.",13));
+      setContentView(sc);
+    }
     private void refresh(){logEvent("BT","Запрос списка сопряжённых устройств");try{BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter();if(a==null){status.setText("Bluetooth недоступен");return;}if(Build.VERSION.SDK_INT>=31&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},10);return;}paired=new ArrayList<>(a.getBondedDevices());ArrayList<String> names=new ArrayList<>();for(BluetoothDevice d:paired)names.add((d.getName()==null?"ELM327":d.getName())+" / "+d.getAddress());if(names.isEmpty())names.add("Сопрягите ELM327 в настройках Bluetooth");devices.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,names));}catch(Exception e){status.setText("Не удалось прочитать Bluetooth устройства");}}
     private void connect(){logEvent("CONNECT","Пользователь нажал подключение");if(paired.isEmpty()){status.setText("Сначала сопрягите ELM327 в системных настройках Bluetooth");return;}int pos=devices.getSelectedItemPosition();if(pos<0||pos>=paired.size()){status.setText("Выберите реальное сопряжённое OBD-устройство");return;}BluetoothDevice d=paired.get(pos);status.setText("Подключение к "+d.getName()+"…");worker.execute(()->{try{BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter();if(a!=null)a.cancelDiscovery();try{if(socket!=null)socket.close();}catch(Exception ignored){}socket=null;in=null;out=null;BluetoothSocket s=null;Exception first=null;for(int attempt=1;attempt<=3;attempt++){try{try{s=d.createInsecureRfcommSocketToServiceRecord(SPP);s.connect();}catch(Exception insecure){try{if(s!=null)s.close();}catch(Exception ignored){}s=d.createRfcommSocketToServiceRecord(SPP);s.connect();}break;}catch(Exception e){first=e;try{if(s!=null)s.close();}catch(Exception ignored){}s=null;Thread.sleep(700);}}if(s==null)throw new IOException("RFCOMM connect failed after 3 tries",first);socket=s;connectedDevice=d;in=s.getInputStream();out=s.getOutputStream();logEvent("BT_CONNECTED","RFCOMM socket открыт: "+d.getName()+" / "+d.getAddress());Thread.sleep(1200);drainInput();String reset=send("ATZ");Thread.sleep(900);drainInput();String identity=send("ATI");if(!adapterIdentityValid(identity))throw new IOException("ELM не вернул идентификатор на ATI после ATZ. Ответ: "+identity);StringBuilder init=new StringBuilder("Bluetooth SPP: подключено к ").append(d.getName()).append(" / ").append(d.getAddress()).append("\nATZ -> ").append(reset).append("\nATI -> ").append(identity).append("\n");String[] setup={"ATE0","ATL0","ATS0","ATH0","ATAT1","ATST64","ATSP0"};for(String cmd:setup)init.append(send(cmd));String dp=send("ATDP");init.append("ATDP -> ").append(dp);String ecu=send("0100");init.append("Проверка поддерживаемых PID 0100 -> ").append(ecu);if(hasEcuReply(ecu)){workingProtocol="0";init.append("\nЭБУ отвечает на AUTO (протокол 0).");}else{String p5=send("ATSP5");String rpm=send("010C");init.append("ATSP5 -> ").append(p5).append("Проверка RPM 010C / KWP FAST -> ").append(rpm);if(positivePid(rpm,"0C")){workingProtocol="5";init.append("\nЭБУ подтвердил KWP FAST, протокол 5.");}else{workingProtocol="";init.append("\nELM отвечает, но ответ ЭБУ пока не подтверждён. Не считать это ошибкой автомобиля.");}}String finalText=init.toString();runOnUiThread(()->{status.setText(workingProtocol.isEmpty()?"Адаптер подключён; связь с ЭБУ не подтверждена":"Адаптер и ЭБУ отвечают");show(finalText);});}catch(Exception e){lastAppError="connect: "+e.getClass().getSimpleName()+": "+e.getMessage();logEvent("EXCEPTION",lastAppError);try{if(socket!=null)socket.close();}catch(Exception ignored){}socket=null;in=null;out=null;String err=lastAppError;runOnUiThread(()->status.setText("Ошибка подключения: "+err));}});}
     private String autoDetectProtocol() throws Exception {
