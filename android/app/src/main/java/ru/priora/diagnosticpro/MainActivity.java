@@ -46,8 +46,20 @@ public class MainActivity extends Activity {
         log.append(send("ATS0")).append("\n");
         log.append(send("ATH0")).append("\n");
         log.append(send("ATAT2")).append("\n");
-        log.append(send("ATSP0")).append("\n");
+
+        // This vehicle/ECU has previously been confirmed by the owner as
+        // ISO 14230-4 KWP FAST, 10.4 kbaud (ELM protocol 5).
+        // Try the known protocol first, and confirm end-to-end with a valid RPM frame.
+        log.append(send("ATSP5")).append("\n");
         String rpm=send("010C");
+        log.append("Проверка ЭБУ 010C / KWP FAST (10.4 kbaud): ").append(rpm).append("\n");
+        if(positivePid(rpm,"0C")){
+            workingProtocol="5";
+            return log.append("ЭБУ подтвердил KWP FAST полным ответом 41 0C XX XX; протокол 5 сохранён.").toString();
+        }
+
+        log.append(send("ATSP0")).append("\n");
+        rpm=send("010C");
         log.append("Проверка ЭБУ 010C / AUTO: ").append(rpm).append("\n");
         if(positivePid(rpm,"0C")){
             workingProtocol="0";
@@ -60,9 +72,9 @@ public class MainActivity extends Activity {
             workingProtocol="4";
             return log.append("Связь подтверждена полным ответом 41 0C XX XX; выбран KWP SLOW.").toString();
         }
-        send("ATSP0");
-        workingProtocol="";
-        return log.append("Нет полного ответа на 010C. Другие протоколы не перебирались, чтобы не сбивать инициализацию.").toString();
+        send("ATSP5");
+        workingProtocol="5";
+        return log.append("Полный ответ ЭБУ на 010C не получен. Вернулся к известному профилю KWP FAST (5); отсутствие ответа не объявляется неисправностью автомобиля.").toString();
     }
     private void identifyEcu(){
         if(socket==null||!socket.isConnected()){status.setText("Сначала подключитесь к ELM327");return;}
